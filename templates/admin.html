@@ -58,6 +58,10 @@
       <section class="kpi-grid" id="kpi-grid"></section>
       <div class="admin-grid">
         <section class="admin-card">
+          <h2>🤖 Gemini API Tokens</h2>
+          <div id="llm-summary-bars"></div>
+        </section>
+        <section class="admin-card">
           <h2>⚡ Ενέργειες</h2>
           <div id="actions-bars"></div>
         </section>
@@ -133,6 +137,7 @@
           if (!resp.ok) return;
           const data = await resp.json();
           const t = data.totals || {};
+          const lt = data.llm_tokens || {};
           const kpis = [
             ['Ενεργοί (24ωρο)', t.active_24h],
             ['Ενεργοί (7 ημ.)', t.active_7d],
@@ -141,7 +146,9 @@
             ['AI Reviews', t.reviews],
             ['Bot Games', t.bot_games],
             ['Bot Trainings', t.trainings],
-            ['Σύνολο Ενεργειών', t.total_events],
+            ['Gemini Tokens (Σύνολο)', lt.total_tokens || 0],
+            ['Gemini Tokens (24ωρο)', lt.tokens_24h || 0],
+            ['Gemini Κλήσεις', lt.calls || 0],
           ];
           const kpiGrid = document.getElementById('kpi-grid');
           while (kpiGrid.firstChild) kpiGrid.removeChild(kpiGrid.firstChild);
@@ -155,6 +162,11 @@
             c.append(s, b);
             kpiGrid.appendChild(c);
           }
+          renderBars(document.getElementById('llm-summary-bars'), {
+            'Input Tokens': lt.prompt_tokens || 0,
+            'Output Tokens': lt.output_tokens || 0,
+            ...(lt.by_kind || {}),
+          });
           renderBars(document.getElementById('actions-bars'), data.actions);
           renderBars(document.getElementById('devices-bars'), data.devices);
 

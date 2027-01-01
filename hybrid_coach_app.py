@@ -35,7 +35,7 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, stream_with_context, url_for
 
 from bot_worker import PIECE_VALUES_CP, PersonalizedBotEngine, find_stockfish_binary
-from coach_llm import DEFAULT_GEMINI_MODEL, generate_coach_comment
+from coach_llm import DEFAULT_GEMINI_MODEL, generate_chat_reply, generate_coach_comment
 from lichess_auth import (
     DEFAULT_SCOPES,
     build_authorization_url,
@@ -55,8 +55,8 @@ from player_style import (
     save_user_profile,
     summarize_profile,
 )
-from tactical_detector import extract_tactical_facts
-from usage_stats import get_stats_summary, log_event
+from tactical_detector import detect_game_phase, extract_tactical_facts, find_hanging_pieces, line_uci_to_san
+from usage_stats import get_stats_summary, log_event, log_llm_usage
 
 load_dotenv()
 
@@ -1464,8 +1464,11 @@ def create_app() -> Flask:
                     coach = (
                         generate_coach_comment(facts)
                         if use_llm
-                        else {"comment": None, "source": "skipped", "skipped": True}
+                        else {"comment": None, "source": "skipped", "skipped": True, "usage": None, "model": ""}
                     )
+                    if coach.get("usage"):
+                        uid, _ = _current_user_key()
+                        log_llm_usage(uid, coach.get("model", "gemini"), coach["usage"], kind="comment")
                     response["facts"] = facts
                     response["comment"] = coach["comment"]
                     response["comment_source"] = coach["source"]
@@ -1473,6 +1476,73 @@ def create_app() -> Flask:
                 pass
 
         return jsonify(response)
+
+    @app.route("/api/coach/chat", methods=["POST"])
+    def api_coach_chat() -> Response:
+        data = request.get_json(silent=True) or {}
+        is_live = bool(data.get("is_live", False))
+        allowed, reason = _is_coach_allowed(
+            is_live=is_live,
+            opponent_username=data.get("opponent"),
+            rated=bool(data.get("rated", False)),
+            game_id=data.get("game_id"),
+        )
+        if not allowed:
+            return jsonify({"fair_play_locked": True, "reason": reason, "error": "Fair Play ενεργό."}), 403
+
+        user_msg = str(data.get("message") or "").strip()
+        if not user_msg:
+            return jsonify({"error": "Γράψε μια ερώτηση για τη θέση."}), 400
+
+        fen = str(data.get("fen") or chess.STARTING_FEN)
+        lang = "en" if str(data.get("lang", "el")).lower() == "en" else "el"
+        history = data.get("history") if isinstance(data.get("history"), list) else []
+        client_facts = data.get("facts") if isinstance(data.get("facts"), dict) else {}
+
+        try:
+            board = chess.Board(fen)
+        except ValueError:
+            return jsonify({"error": "Μη έγκυρο FEN."}), 400
+
+        sf = analyzer.analyze(board, time_limit=0.14 if analyzer.has_stockfish else 0.0)
+        best_uci = sf.get("best_move_uci")
+        best_san = None
+        if best_uci:
+            try:
+                bm = chess.Move.from_uci(best_uci)
+                if bm in board.legal_moves:
+                    best_san = board.san(bm)
+            except ValueError:
+                best_san = None
+
+        context = {
+            "fen": board.fen(),
+            "turn": "white" if board.turn == chess.WHITE else "black",
+            "phase": detect_game_phase(board),
+            "eval_white_cp": _white_perspective_cp(sf, board.turn),
+            "mate_white": _white_perspective_mate(sf, board.turn),
+            "best_move_san": best_san,
+            "best_line_san": line_uci_to_san(board, sf.get("pv_uci") or [], max_plies=5),
+            "hanging_pieces": find_hanging_pieces(board, board.turn)[:3],
+            "last_move_san": data.get("last_move_san") or client_facts.get("san"),
+            "last_move_classification": client_facts.get("classification"),
+            "strategic_labels": ((client_facts.get("strategic") or {}).get("labels_el") or []),
+            "engine": sf.get("engine"),
+        }
+
+        res = generate_chat_reply(user_message=user_msg, context=context, history=history, lang=lang)
+        if res.get("usage"):
+            uid, _ = _current_user_key()
+            log_llm_usage(uid, res.get("model", "gemini"), res["usage"], kind="chat")
+        _track("coach_chat", f"{res['source']}:{lang}")
+        return jsonify(
+            {
+                "reply": res["reply"],
+                "source": res["source"],
+                "usage": res.get("usage"),
+                "best_move_san": best_san,
+            }
+        )
 
     @app.route("/api/review-game", methods=["POST"])
     def api_review_game() -> Response:
@@ -1612,6 +1682,9 @@ def create_app() -> Flask:
             )
             if coach["source"] == "gemini":
                 llm_calls_used += 1
+                if coach.get("usage"):
+                    uid, _ = _current_user_key()
+                    log_llm_usage(uid, coach.get("model", "gemini"), coach["usage"], kind="review")
 
             steps.append(
                 {

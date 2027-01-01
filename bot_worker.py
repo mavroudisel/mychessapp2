@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import shutil
 import signal
 import sys
@@ -74,6 +75,59 @@ def board_to_tensor(board: chess.Board) -> np.ndarray:
         col = chess.square_file(square)
         tensor[0, ch, row, col] = 1.0
     return tensor
+
+
+# Curated varied human opening book (prevents repetitive robotic Stockfish openings!)
+HUMAN_OPENING_BOOK: dict[str, list[tuple[str, int]]] = {
+    # Starting position — White variety (Italian, QG, London, English, Reti)
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w": [("e2e4", 42), ("d2d4", 35), ("c2c4", 13), ("g1f3", 10)],
+    # vs 1. e4 — Black variety (Sicilian, e5, French, Caro-Kann, Scandinavian)
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b": [("c7c5", 32), ("e7e5", 30), ("e7e6", 15), ("c7c6", 15), ("d7d5", 8)],
+    # vs 1. d4 — Black variety (Nf6, d5, e6, f5)
+    "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b": [("g8f6", 40), ("d7d5", 36), ("e7e6", 14), ("c7c5", 10)],
+    # 1. e4 e5 -> Nf3, Nc3, Bc4, f4
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w": [("g1f3", 68), ("f1c4", 16), ("b1c3", 10), ("f2f4", 6)],
+    # 1. e4 e5 2. Nf3 -> Nc6, Nf6, d6
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b": [("b8c6", 70), ("g8f6", 20), ("d7d6", 10)],
+    # 1. e4 e5 2. Nf3 Nc6 -> Bc4 (Italian), Bb5 (Ruy), d4 (Scotch), Nc3
+    "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w": [("f1c4", 42), ("f1b5", 38), ("d2d4", 14), ("b1c3", 6)],
+    # Italian: 3. Bc4 -> Bc5, Nf6
+    "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b": [("f8c5", 58), ("g8f6", 42)],
+    # Sicilian: 1. e4 c5 -> Nf3, Nc3, c3 (Alapin)
+    "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w": [("g1f3", 65), ("b1c3", 20), ("c2c3", 15)],
+    "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b": [("d7d6", 42), ("b8c6", 34), ("e7e6", 24)],
+    # French: 1. e4 e6 -> d4, Nf3
+    "rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w": [("d2d4", 82), ("g1f3", 10), ("d2d3", 8)],
+    "rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b": [("d7d5", 90), ("c7c5", 10)],
+    # Caro-Kann: 1. e4 c6 -> d4
+    "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w": [("d2d4", 85), ("b1c3", 15)],
+    "rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b": [("d7d5", 95), ("g7g6", 5)],
+    # Queen's Gambit / London: 1. d4 d5 -> c4, Bf4, Nf3
+    "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w": [("c2c4", 55), ("c1f4", 28), ("g1f3", 17)],
+    # 1. d4 Nf6 -> c4, Bf4, Nf3
+    "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w": [("c2c4", 58), ("c1f4", 22), ("g1f3", 20)],
+    # 1. d4 Nf6 2. c4 -> e6, g6, c5
+    "rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b": [("e7e6", 45), ("g7g6", 40), ("c7c5", 15)],
+    # 1. c4 (English) -> e5, Nf6, c5
+    "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b": [("e7e5", 35), ("g8f6", 35), ("c7c5", 30)],
+    # 1. Nf3 (Reti) -> d5, Nf6, c5
+    "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b": [("d7d5", 45), ("g8f6", 40), ("c7c5", 15)],
+}
+
+
+def _weighted_choice(candidates: list[tuple[chess.Move, float]]) -> tuple[chess.Move, float]:
+    total = sum(max(0.0, w) for _, w in candidates)
+    if total <= 0:
+        mv = random.choice([m for m, _ in candidates])
+        return mv, 1.0 / len(candidates)
+    r = random.random() * total
+    acc = 0.0
+    for mv, w in candidates:
+        acc += max(0.0, w)
+        if r <= acc:
+            return mv, max(0.0, w) / total
+    mv, w = candidates[-1]
+    return mv, max(0.0, w) / total
 
 
 def find_stockfish_binary(explicit_path: str | None = None) -> str | None:
@@ -179,9 +233,24 @@ class PersonalizedBotEngine:
         candidates = [(legal_map[u], float(w)) for u, w in counts.items() if u in legal_map]
         if not candidates:
             return None, 0.0
+        # Weighted sampling among the user's top moves so the bot shows authentic variety!
         candidates.sort(key=lambda item: item[1], reverse=True)
-        total = sum(w for _, w in candidates) or 1.0
-        return candidates[0][0], candidates[0][1] / total
+        return _weighted_choice(candidates[:4])
+
+    def predict_opening_book_move(self, board: chess.Board) -> tuple[chess.Move | None, float]:
+        """Return a varied human opening book move (prevents robotic Stockfish openings)."""
+        if board.fullmove_number > 8:
+            return None, 0.0
+        parts = board.fen().split(" ")
+        key = f"{parts[0]} {parts[1]}"
+        entries = HUMAN_OPENING_BOOK.get(key)
+        if not entries:
+            return None, 0.0
+        legal_map = {mv.uci(): mv for mv in board.legal_moves}
+        candidates = [(legal_map[u], float(w)) for u, w in entries if u in legal_map]
+        if not candidates:
+            return None, 0.0
+        return _weighted_choice(candidates)
 
     @property
     def has_onnx(self) -> bool:
@@ -379,6 +448,11 @@ class PersonalizedBotEngine:
         )
         profile_move, profile_conf = self.predict_profile_move(board, user_profile=user_profile)
         onnx_move, onnx_conf = self.predict_onnx_move(board) if profile_move is None else (None, 0.0)
+        book_move, book_conf = (
+            self.predict_opening_book_move(board)
+            if (profile_move is None and onnx_move is None)
+            else (None, 0.0)
+        )
         best_eval_cp, best_sf_move = self._eval_position_cp(board)
 
         if profile_move is not None:
@@ -389,6 +463,10 @@ class PersonalizedBotEngine:
             candidate_move = onnx_move
             candidate_source = "onnx"
             candidate_conf = onnx_conf
+        elif book_move is not None:
+            candidate_move = book_move
+            candidate_source = "human_opening_book"
+            candidate_conf = book_conf
         else:
             styled_move, styled_source = self._pick_style_biased_sf_move(
                 board, best_eval_cp, best_sf_move, user_profile=user_profile

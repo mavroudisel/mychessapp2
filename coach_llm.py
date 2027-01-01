@@ -148,6 +148,14 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
     return " ".join(parts[:3])
 
 
+def _extract_usage(data: dict[str, Any]) -> dict[str, int]:
+    meta = data.get("usageMetadata") or {}
+    prompt_t = int(meta.get("promptTokenCount", 0) or 0)
+    output_t = int(meta.get("candidatesTokenCount", 0) or 0)
+    total_t = int(meta.get("totalTokenCount", prompt_t + output_t) or 0)
+    return {"prompt_tokens": prompt_t, "output_tokens": output_t, "total_tokens": total_t}
+
+
 def generate_coach_comment(
     facts: dict[str, Any],
     api_key: str | None = None,
@@ -162,10 +170,12 @@ def generate_coach_comment(
             "comment": str | None,
             "source": "gemini" | "rule_based" | "skipped",
             "skipped": bool,
+            "usage": dict | None,
+            "model": str,
         }
     """
     if not should_narrate(facts, force=force):
-        return {"comment": None, "source": "skipped", "skipped": True}
+        return {"comment": None, "source": "skipped", "skipped": True, "usage": None, "model": ""}
 
     resolved_key = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
     resolved_model = (model or os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)).strip()
@@ -175,6 +185,8 @@ def generate_coach_comment(
             "comment": generate_rule_based_comment(facts),
             "source": "rule_based",
             "skipped": False,
+            "usage": None,
+            "model": "",
         }
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{resolved_model}:generateContent"
@@ -205,7 +217,13 @@ def generate_coach_comment(
         parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
         text = "".join(p.get("text", "") for p in parts).strip()
         if text:
-            return {"comment": text, "source": "gemini", "skipped": False}
+            return {
+                "comment": text,
+                "source": "gemini",
+                "skipped": False,
+                "usage": _extract_usage(data),
+                "model": resolved_model,
+            }
     except (requests.RequestException, KeyError, IndexError, ValueError):
         pass
 
@@ -213,4 +231,133 @@ def generate_coach_comment(
         "comment": generate_rule_based_comment(facts),
         "source": "rule_based",
         "skipped": False,
+        "usage": None,
+        "model": "",
+    }
+
+
+def generate_chat_reply(
+    user_message: str,
+    context: dict[str, Any],
+    history: list[dict[str, str]] | None = None,
+    lang: str = "el",
+    api_key: str | None = None,
+    model: str | None = None,
+    timeout: int = 15,
+) -> dict[str, Any]:
+    """Interactive AI Chess Coach Q&A grounded strictly in Stockfish + python-chess facts."""
+    resolved_key = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
+    resolved_model = (model or os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)).strip()
+    is_en = lang == "en"
+
+    def _rule_based_chat() -> str:
+        msg = (user_message or "").lower()
+        best = context.get("best_move_san")
+        line = " ".join((context.get("best_line_san") or [])[:4])
+        ev = context.get("eval_white_cp", 0) / 100.0
+        hanging = context.get("hanging_pieces") or []
+        strat = (context.get("strategic_labels") or [])
+        last_san = context.get("last_move_san")
+
+        if any(w in msg for w in ("παίξω", "προτείν", "καλύτερ", "play", "best", "suggest", "move")):
+            if best:
+                if is_en:
+                    return f"Stockfish prefers **{best}** (line: {line or best}). Eval is {ev:+.2f}."
+                return f"Η κορυφαία πρόταση του Stockfish εδώ είναι η **{best}** (γραμμή: {line or best}). Η αξιολόγηση είναι {ev:+.2f}."
+        if any(w in msg for w in ("απειλ", "κινδυν", "κρεμασ", "threat", "hang", "danger")):
+            if hanging:
+                h_txt = ", ".join(f"{h['piece_name_el']} ({h['square']})" for h in hanging[:3])
+                return (
+                    f"Watch out for exposed pieces: {h_txt}."
+                    if is_en
+                    else f"Πρόσεξε τα εκτεθειμένα κομμάτια: {h_txt}."
+                )
+            return (
+                f"No immediate hanging pieces right now. Keep an eye on opponent's reply ({line or best or 'solid play'})."
+                if is_en
+                else f"Δεν υπάρχει άμεσα κρεμασμένο κομμάτι. Μείνε προσεκτικός στη συνέχεια ({line or best or 'σταθερή ανάπτυξη'})."
+            )
+        if any(w in msg for w in ("πλάν", "στρατηγ", "ιδέα", "plan", "strategy", "idea")):
+            s_txt = ", ".join(strat) if strat else ("development & center control" if is_en else "ανάπτυξη και έλεγχος κέντρου")
+            return (
+                f"Key strategic themes here: {s_txt}. Best continuation: {best or '—'} (eval {ev:+.2f})."
+                if is_en
+                else f"Κύρια στρατηγικά θέματα εδώ: {s_txt}. Προτεινόμενη συνέχεια: {best or '—'} (αξιολόγηση {ev:+.2f})."
+            )
+        if last_san and any(w in msg for w in ("γιατί", "λάθος", "why", "mistake", "blunder")):
+            return (
+                f"After {last_san}, eval stands at {ev:+.2f}. Strongest continuation: {best or '—'} ({line or '—'})."
+                if is_en
+                else f"Μετά την {last_san}, η αξιολόγηση είναι {ev:+.2f}. Ισχυρότερη επιλογή/συνέχεια: {best or '—'} ({line or '—'})."
+            )
+        if is_en:
+            return f"Current evaluation is {ev:+.2f}. Best move: {best or '—'} ({line or '—'}). Ask me about the plan, threats, or what to play next!"
+        return f"Η τρέχουσα αξιολόγηση είναι {ev:+.2f}. Καλύτερη κίνηση: {best or '—'} ({line or '—'}). Ρώτησέ με για το πλάνο, τις απειλές ή τι να παίξεις!"
+
+    if not resolved_key:
+        return {
+            "reply": _rule_based_chat(),
+            "source": "rule_based",
+            "usage": None,
+            "model": "",
+        }
+
+    sys_txt = (
+        "You are an engaging, IM-level chess coach (Take Take Take style) conversing with a student. "
+        "Reply clearly in 2-4 sentences in English based STRICTLY on the verified Stockfish/python-chess position facts provided. "
+        "Never invent illegal moves or phantom threats."
+        if is_en
+        else "Είσαι ένας φιλικός, έμπειρος προπονητής σκακιού (στυλ Take Take Take) που συζητάει ζωντανά με τον μαθητή του. "
+        "Απάντησε σε 2-4 καθαρές, εκπαιδευτικές προτάσεις στα ελληνικά βασιζόμενος ΑΥΣΤΗΡΑ στα επαληθευμένα Stockfish/python-chess δεδομένα. "
+        "ΑΠΑΓΟΡΕΥΕΤΑΙ να επινοήσεις παράνομες κινήσεις ή ανύπαρκτες απειλές."
+    )
+
+    contents: list[dict[str, Any]] = []
+    for h in (history or [])[-6:]:
+        role = "model" if h.get("role") == "assistant" else "user"
+        txt = str(h.get("text") or "").strip()
+        if txt:
+            contents.append({"role": role, "parts": [{"text": txt[:500]}]})
+    contents.append(
+        {
+            "role": "user",
+            "parts": [
+                {
+                    "text": (
+                        f"Position facts (verified): {json.dumps(context, ensure_ascii=False)}\n\n"
+                        f"Student question: {user_message.strip()[:400]}"
+                    )
+                }
+            ],
+        }
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{resolved_model}:generateContent"
+    payload = {
+        "system_instruction": {"parts": [{"text": sys_txt}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.45, "maxOutputTokens": 320},
+    }
+    try:
+        resp = requests.post(url, params={"key": resolved_key}, json=payload, timeout=timeout)
+        resp.raise_for_status()
+        data = resp.json()
+        cands = data.get("candidates") or []
+        parts = cands[0].get("content", {}).get("parts", []) if cands else []
+        text = "".join(p.get("text", "") for p in parts).strip()
+        if text:
+            return {
+                "reply": text,
+                "source": "gemini",
+                "usage": _extract_usage(data),
+                "model": resolved_model,
+            }
+    except (requests.RequestException, KeyError, IndexError, ValueError):
+        pass
+
+    return {
+        "reply": _rule_based_chat(),
+        "source": "rule_based",
+        "usage": None,
+        "model": "",
     }

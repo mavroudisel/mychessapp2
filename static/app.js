@@ -1393,9 +1393,11 @@
 
           const sourceLabel = botData.source === 'user_profile'
             ? `από τις παρτίδες του @${botData.clone_target}`
-            : botData.source === 'user_style_stockfish'
-              ? `εκτός opening book — στυλ @${botData.clone_target} (Stockfish MultiPV)`
-              : botData.source;
+            : botData.source === 'human_opening_book'
+              ? 'ανθρώπινο opening book (ποικιλία ανοιγμάτων)'
+              : botData.source === 'user_style_stockfish'
+                ? `εκτός opening book — στυλ @${botData.clone_target} (Stockfish MultiPV)`
+                : botData.source;
           const guardNote = botData.guard_triggered
             ? ` (Blunder Guard ενεργοποιήθηκε: απορρίφθηκε η ${botData.rejected_onnx_san} — απώλεια ${botData.eval_loss_cp} cp)`
             : '';
@@ -2388,6 +2390,84 @@
     if (skipBtn) {
       skipBtn.addEventListener('click', () => postLoginDlg.close());
     }
+  }
+
+  // --- Interactive AI Coach Chat (grounded in Stockfish 19 + Gemini / Rule-based) ---
+  const chatForm = document.getElementById('chat-form');
+  const chatInput = document.getElementById('chat-input');
+  const chatMessages = document.getElementById('chat-messages');
+  const chatSourceHint = document.getElementById('chat-source-hint');
+  const chatSendBtn = document.getElementById('chat-send-btn');
+  const chatHistory = [];
+
+  function appendChatBubble(role, text) {
+    if (!chatMessages) return;
+    const div = document.createElement('div');
+    div.className = `chat-msg ${role}`;
+    div.textContent = text;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  async function sendCoachQuestion(question) {
+    const msg = (question || '').trim();
+    if (!msg || state.fairPlayLocked) return;
+    appendChatBubble('user', msg);
+    chatHistory.push({ role: 'user', text: msg });
+    if (chatInput) chatInput.value = '';
+    if (chatSendBtn) chatSendBtn.disabled = true;
+
+    const curStep = state.steps[state.currentPly] || {};
+    try {
+      const resp = await fetch('/api/coach/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: msg,
+          fen: state.fen,
+          last_move_san: curStep.san !== 'Έναρξη' ? curStep.san : null,
+          facts: curStep.facts || null,
+          history: chatHistory.slice(-6),
+          lang: currentLang,
+          is_live: state.mode === 'live_lichess',
+          opponent: state.liveOpponent,
+          rated: state.liveRated,
+          game_id: state.liveGameId,
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.reply) {
+        appendChatBubble('assistant', data.reply);
+        chatHistory.push({ role: 'assistant', text: data.reply });
+        if (chatSourceHint) {
+          if (data.source === 'gemini' && data.usage) {
+            chatSourceHint.textContent = `Gemini · ${data.usage.total_tokens} tok`;
+          } else {
+            chatSourceHint.textContent = data.source === 'gemini' ? 'Gemini' : 'Rule-based · 0 tok';
+          }
+        }
+      } else {
+        appendChatBubble('assistant', data.error || 'Σφάλμα απάντησης.');
+      }
+    } catch {
+      appendChatBubble('assistant', 'Αδυναμία επικοινωνίας με τον server.');
+    } finally {
+      if (chatSendBtn) chatSendBtn.disabled = false;
+    }
+  }
+
+  if (chatForm) {
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendCoachQuestion(chatInput ? chatInput.value : '');
+    });
+  }
+  const quickChips = document.getElementById('chat-quick-chips');
+  if (quickChips) {
+    quickChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-q]');
+      if (btn) sendCoachQuestion(btn.dataset.q);
+    });
   }
 
   // Initial boot

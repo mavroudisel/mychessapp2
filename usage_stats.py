@@ -46,7 +46,56 @@ def _connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS llm_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0,
+            total_tokens INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_llm_ts ON llm_usage(ts)")
     return conn
+
+
+def log_llm_usage(
+    user_id: str,
+    model: str,
+    usage: dict[str, int] | None,
+    kind: str = "comment",
+    db_path: Path = DB_PATH,
+) -> None:
+    """Record Gemini token usage safely."""
+    if not usage:
+        return
+    prompt_t = int(usage.get("prompt_tokens", 0) or 0)
+    output_t = int(usage.get("output_tokens", 0) or 0)
+    total_t = int(usage.get("total_tokens", prompt_t + output_t) or 0)
+    if total_t <= 0:
+        return
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        with _LOCK:
+            conn = _connect(db_path)
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO llm_usage (ts, user_id, model, kind, prompt_tokens, output_tokens, total_tokens)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (now, (user_id or "guest")[:64], (model or "gemini")[:48], (kind or "comment")[:24], prompt_t, output_t, total_t),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+    except sqlite3.Error:
+        return
 
 
 def log_event(
@@ -155,6 +204,25 @@ def get_stats_summary(db_path: Path = DB_PATH) -> dict[str, Any]:
                 }
                 for r in recent_rows
             ]
+
+            llm_tot = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens
+                FROM llm_usage
+                """
+            ).fetchone()
+            llm_24h = conn.execute(
+                "SELECT COALESCE(SUM(total_tokens), 0) FROM llm_usage WHERE ts >= ?",
+                (cutoff_24h,),
+            ).fetchone()[0]
+            llm_by_kind_rows = conn.execute(
+                "SELECT kind, COALESCE(SUM(total_tokens), 0) AS tok FROM llm_usage GROUP BY kind ORDER BY tok DESC"
+            ).fetchall()
+            llm_by_kind = {r["kind"]: int(r["tok"]) for r in llm_by_kind_rows}
         finally:
             conn.close()
 
@@ -168,6 +236,14 @@ def get_stats_summary(db_path: Path = DB_PATH) -> dict[str, Any]:
             "reviews": int(actions.get("review_game", 0)),
             "bot_games": int(actions.get("play_bot", 0)),
             "trainings": int(actions.get("train_profile", 0)),
+        },
+        "llm_tokens": {
+            "calls": int(llm_tot["calls"] or 0),
+            "prompt_tokens": int(llm_tot["prompt_tokens"] or 0),
+            "output_tokens": int(llm_tot["output_tokens"] or 0),
+            "total_tokens": int(llm_tot["total_tokens"] or 0),
+            "tokens_24h": int(llm_24h or 0),
+            "by_kind": llm_by_kind,
         },
         "actions": actions,
         "devices": devices,
