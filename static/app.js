@@ -479,6 +479,140 @@
     addLeg(`??${blunder}`);
   }
 
+  // --- Bilingual I18N (Greek 'el' / English 'en') ---
+  const I18N = {
+    el: {
+      menu_play_bot: 'Παίξε με Bot',
+      menu_pair: 'Pair with real player',
+      menu_pgn: 'PGN Review',
+      menu_train: 'Εκπαίδευση Bot',
+      menu_install: 'Εγκατάσταση App',
+      menu_sound: 'Ήχοι Παρτίδας',
+      menu_theme: 'Εναλλαγή Θέματος',
+      menu_settings: 'Κατάσταση & Ρυθμίσεις',
+      menu_logout: 'Έξοδος',
+      menu_login: 'Login with Lichess',
+      btn_flip: '↕️ Περιστροφή',
+      btn_resign: 'Παραίτηση',
+      tab_coach: 'AI Coach',
+      tab_recap: 'Recap',
+      tab_profile: 'Προφίλ Bot',
+      fp_title: 'Fair Play Ενεργό',
+      fp_desc: 'Σε ζωντανές παρτίδες εναντίον πραγματικών παικτών (ή rated), η μπάρα αξιολόγησης, τα βελάκια best move και ο AI προπονητής αποκρύπτονται πλήρως. Μόλις ολοκληρωθεί η παρτίδα, θα ξεκλειδωθεί η πλήρης ανάλυση!',
+      ready: 'Έτοιμο',
+      choose_game: 'Επίλεξε παρτίδα ή ξεκίνησε αγώνα',
+      btn_symbols: 'Σύμβολα',
+      white_acc: '⚪ Ακρίβεια Λευκών',
+      black_acc: '⚫ Ακρίβεια Μαύρων',
+      eval_curve: 'Καμπύλη Αξιολόγησης',
+      chart_hint: 'Κλικ σε κίνηση για άλμα',
+      game_moves: 'Κινήσεις Παρτίδας',
+      btn_load: 'Φόρτωση',
+      btn_clear: 'Καθαρισμός',
+      btn_train_selected: 'Εκπαίδευση Bot από επιλεγμένες',
+      pairing_title: 'Pair with real player',
+      pairing_lead: 'Σε ζωντανές παρτίδες εναντίον πραγματικών παικτών ενεργοποιείται αυτόματα το Fair Play (απόκρυψη eval bar, βελακίων και AI).',
+      seek_title: '🎲 Τυχαίο Ζευγάρωμα (Board API)',
+      seek_hint: 'Υποστηρίζει Rapid & Classical χρόνους.',
+      chal_title: '🎯 Άμεση Πρόκληση',
+      chal_hint: 'Όλοι οι χρόνοι (Bullet, Blitz, Rapid, Classical).',
+      lbl_time: 'Χρόνος (λεπτά)',
+      lbl_inc: 'Προσαύξηση (δευτ.)',
+      lbl_rated: 'Αξιολογημένη παρτίδα (Rated)',
+      lbl_color: 'Χρώμα',
+      btn_seek: 'Αναζήτηση Αντιπάλου',
+      btn_send_challenge: 'Αποστολή Πρόκλησης',
+      lang_toggle: 'English',
+      recap_ph: 'Lichess username (ή κενό για demo)',
+      review_btn: 'AI Review',
+      select_lbl: 'Επιλογή',
+      mode_demo: 'Λειτουργία Ανάλυσης & Demo',
+      moves_unit: 'ημικινήσεις',
+    },
+    en: {
+      menu_play_bot: 'Play vs Bot',
+      menu_pair: 'Pair with real player',
+      menu_pgn: 'PGN Review',
+      menu_train: 'Train Bot',
+      menu_install: 'Install App',
+      menu_sound: 'Game Sounds',
+      menu_theme: 'Toggle Theme',
+      menu_settings: 'Status & Settings',
+      menu_logout: 'Sign out',
+      menu_login: 'Login with Lichess',
+      btn_flip: '↕️ Flip',
+      btn_resign: 'Resign',
+      tab_coach: 'AI Coach',
+      tab_recap: 'Recap',
+      tab_profile: 'Bot Profile',
+      fp_title: 'Fair Play Active',
+      fp_desc: 'During live games against real players (or rated games), the evaluation bar, best-move arrows, and AI Coach are completely hidden. Full analysis unlocks automatically once the game finishes!',
+      ready: 'Ready',
+      choose_game: 'Choose a game or start playing',
+      btn_symbols: 'Symbols',
+      white_acc: '⚪ White Accuracy',
+      black_acc: '⚫ Black Accuracy',
+      eval_curve: 'Evaluation Curve',
+      chart_hint: 'Click to jump to move',
+      game_moves: 'Game Moves',
+      btn_load: 'Load',
+      btn_clear: 'Clear',
+      btn_train_selected: 'Train Bot from selected',
+      pairing_title: 'Pair with real player',
+      pairing_lead: 'Fair Play automatically locks the evaluation bar, arrows, and AI Coach during live games against real players.',
+      seek_title: '🎲 Random Seek (Board API)',
+      seek_hint: 'Supports Rapid & Classical time controls.',
+      chal_title: '🎯 Direct Challenge',
+      chal_hint: 'All time controls (Bullet, Blitz, Rapid, Classical).',
+      lbl_time: 'Time (min)',
+      lbl_inc: 'Increment (sec)',
+      lbl_rated: 'Rated game',
+      lbl_color: 'Color',
+      btn_seek: 'Find Opponent',
+      btn_send_challenge: 'Send Challenge',
+      lang_toggle: 'Ελληνικά',
+      recap_ph: 'Lichess username (blank for demo)',
+      review_btn: 'AI Review',
+      select_lbl: 'Select',
+      mode_demo: 'Analysis & Demo Mode',
+      moves_unit: 'plies',
+    },
+  };
+
+  let currentLang = localStorage.getItem('chess_lang') === 'en' ? 'en' : 'el';
+  const t = (key) => (I18N[currentLang] && I18N[currentLang][key]) || I18N.el[key] || key;
+
+  function applyLanguage(lang) {
+    currentLang = lang === 'en' ? 'en' : 'el';
+    localStorage.setItem('chess_lang', currentLang);
+    document.documentElement.lang = currentLang;
+
+    for (const el of document.querySelectorAll('[data-i18n]')) {
+      const k = el.dataset.i18n;
+      if (I18N[currentLang][k]) el.textContent = I18N[currentLang][k];
+    }
+    const langLabel = document.getElementById('lang-label');
+    if (langLabel) langLabel.textContent = t('lang_toggle');
+    const recapInput = document.getElementById('recap-username-input');
+    if (recapInput) recapInput.placeholder = t('recap_ph');
+    if (state.mode === 'idle' && fairPlayTextEl) {
+      fairPlayTextEl.textContent = t('mode_demo');
+    }
+    if (movesCountEl) {
+      const n = Math.max(0, state.steps.length - 1);
+      movesCountEl.textContent = `${n} ${t('moves_unit')}`;
+    }
+  }
+
+  const langBtn = document.getElementById('btn-lang-toggle');
+  if (langBtn) {
+    langBtn.addEventListener('click', () => {
+      applyLanguage(currentLang === 'el' ? 'en' : 'el');
+      loadRecapFeed(document.getElementById('recap-username-input')?.value.trim() || body.dataset.username || '');
+    });
+  }
+  applyLanguage(currentLang);
+
   // Auto-close hamburger menu popover whenever an action inside it is clicked
   const navMenuPopover = document.getElementById('nav-menu-popover');
   function closeNavMenu() {
@@ -492,7 +626,7 @@
   if (navMenuPopover) {
     navMenuPopover.addEventListener('click', (e) => {
       const action = e.target.closest('button, a');
-      if (action && action.id !== 'btn-sound-toggle' && action.id !== 'btn-theme-toggle') {
+      if (action && action.id !== 'btn-sound-toggle' && action.id !== 'btn-theme-toggle' && action.id !== 'btn-lang-toggle') {
         closeNavMenu();
       }
     });
@@ -887,7 +1021,7 @@
   function renderMovesList() {
     while (movesListEl.firstChild) movesListEl.removeChild(movesListEl.firstChild);
     const moveSteps = state.steps.slice(1);
-    movesCountEl.textContent = `${moveSteps.length} ημικινήσεις`;
+    movesCountEl.textContent = `${moveSteps.length} ${t('moves_unit')}`;
 
     for (let i = 0; i < moveSteps.length; i += 2) {
       const numEl = document.createElement('span');
@@ -1814,7 +1948,7 @@
         updateRecapSelectionBar();
       });
       const selTxt = document.createElement('span');
-      selTxt.textContent = 'Επιλογή';
+      selTxt.textContent = t('select_lbl');
       selLabel.append(selCb, selTxt);
 
       const speed = document.createElement('span');

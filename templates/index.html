@@ -63,40 +63,44 @@
       <div class="nav-drawer-list">
         <button type="button" class="btn btn-primary nav-drawer-item" id="btn-play-bot">
           <span aria-hidden="true">🤖</span>
-          <span>Παίξε με Bot</span>
+          <span data-i18n="menu_play_bot">Παίξε με Bot</span>
         </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-pairing" command="show-modal" commandfor="dialog-pairing">
           <span aria-hidden="true">⚔️</span>
-          <span>Ζευγάρωμα με Άνθρωπο</span>
+          <span data-i18n="menu_pair">Pair with real player</span>
         </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-pgn" command="show-modal" commandfor="dialog-pgn">
           <span aria-hidden="true">📋</span>
-          <span>PGN Review</span>
+          <span data-i18n="menu_pgn">PGN Review</span>
         </button>
         {% if user %}
           <button type="button" class="btn btn-accent nav-drawer-item" id="btn-open-train-modal" command="show-modal" commandfor="dialog-post-login-train">
             <span aria-hidden="true">🧬</span>
-            <span>Εκπαίδευση Bot</span>
+            <span data-i18n="menu_train">Εκπαίδευση Bot</span>
           </button>
         {% endif %}
         <button type="button" class="btn btn-ghost nav-drawer-item hidden" id="btn-install-pwa">
           <span aria-hidden="true">📲</span>
-          <span>Εγκατάσταση App</span>
+          <span data-i18n="menu_install">Εγκατάσταση App</span>
         </button>
 
         <hr class="nav-drawer-sep">
 
+        <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-lang-toggle" aria-label="Switch language">
+          <span aria-hidden="true">🌐</span>
+          <span id="lang-label">English</span>
+        </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-sound-toggle" aria-label="Ενεργοποίηση ή σίγαση ήχων">
           <span aria-hidden="true" id="sound-icon">🔊</span>
-          <span>Ήχοι Παρτίδας</span>
+          <span data-i18n="menu_sound">Ήχοι Παρτίδας</span>
         </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-theme-toggle" aria-label="Εναλλαγή φωτεινού/σκοτεινού θέματος">
           <span aria-hidden="true" id="theme-icon">🌓</span>
-          <span>Εναλλαγή Θέματος</span>
+          <span data-i18n="menu_theme">Εναλλαγή Θέματος</span>
         </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-settings" command="show-modal" commandfor="dialog-settings">
           <span aria-hidden="true">⚙️</span>
-          <span>Κατάσταση &amp; Ρυθμίσεις</span>
+          <span data-i18n="menu_settings">Κατάσταση &amp; Ρυθμίσεις</span>
         </button>
 
         <hr class="nav-drawer-sep">
@@ -104,12 +108,12 @@
         {% if user %}
           <button type="button" class="btn btn-danger-outline nav-drawer-item" id="btn-logout">
             <span aria-hidden="true">🚪</span>
-            <span>Έξοδος (@{{ user.username }})</span>
+            <span data-i18n="menu_logout">Έξοδος</span> (@{{ user.username }})
           </button>
         {% else %}
           <a class="btn btn-accent nav-drawer-item" href="/auth/login">
             <span aria-hidden="true">🔑</span>
-            <span>Login with Lichess</span>
+            <span data-i18n="menu_login">Login with Lichess</span>
           </a>
         {% endif %}
       </div>
@@ -162,8 +166,8 @@
         <button type="button" class="btn btn-subtle" id="btn-prev" title="Προηγούμενη κίνηση (←)" aria-label="Προηγούμενη κίνηση">◀</button>
         <button type="button" class="btn btn-subtle" id="btn-next" title="Επόμενη κίνηση (→)" aria-label="Επόμενη κίνηση">▶</button>
         <button type="button" class="btn btn-subtle" id="btn-last" title="Τελευταία κίνηση (End)" aria-label="Τελευταία κίνηση">⏭</button>
-        <button type="button" class="btn btn-subtle" id="btn-flip" title="Περιστροφή σκακιέρας" aria-label="Περιστροφή σκακιέρας">↕️ Περιστροφή</button>
-        <button type="button" class="btn btn-danger-outline hidden" id="btn-resign">Παραίτηση</button>
+        <button type="button" class="btn btn-subtle" id="btn-flip" title="Περιστροφή σκακιέρας" aria-label="Περιστροφή σκακιέρας" data-i18n="btn_flip">↕️ Περιστροφή</button>
+        <button type="button" class="btn btn-danger-outline hidden" id="btn-resign" data-i18n="btn_resign">Παραίτηση</button>
       </div>
 
       <!-- Compact inline AI commentary strip for Mobile / Tablet (board + AI text on SAME screen!) -->
@@ -180,13 +184,13 @@
     <aside class="inspector-column" aria-label="AI Προπονητής και ιστορικό παρτίδων">
       <div class="tablist tablist-3" role="tablist" aria-label="Καρτέλες επιθεώρησης">
         <button type="button" role="tab" id="tab-coach" aria-selected="true" aria-controls="panel-coach" class="tab-btn active">
-          <span aria-hidden="true">✨</span> AI Coach
+          <span aria-hidden="true">✨</span> <span data-i18n="tab_coach">AI Coach</span>
         </button>
         <button type="button" role="tab" id="tab-recap" aria-selected="false" aria-controls="panel-recap" class="tab-btn">
-          <span aria-hidden="true">📰</span> Recap
+          <span aria-hidden="true">📰</span> <span data-i18n="tab_recap">Recap</span>
         </button>
         <button type="button" role="tab" id="tab-profile" aria-selected="false" aria-controls="panel-profile" class="tab-btn">
-          <span aria-hidden="true">🧬</span> Προφίλ Bot
+          <span aria-hidden="true">🧬</span> <span data-i18n="tab_profile">Προφίλ Bot</span>
         </button>
       </div>
 
@@ -194,21 +198,21 @@
       <section id="panel-coach" role="tabpanel" aria-labelledby="tab-coach" class="panel-card">
         <div id="fair-play-lock-card" class="fair-play-lock hidden">
           <div class="lock-icon" aria-hidden="true">🔒</div>
-          <h2>Fair Play Ενεργό</h2>
-          <p>Σε ζωντανές παρτίδες εναντίον ανθρώπων (ή rated), η μπάρα αξιολόγησης, τα βελάκια best move και ο AI προπονητής αποκρύπτονται πλήρως. Μόλις ολοκληρωθεί η παρτίδα, θα ξεκλειδωθεί η πλήρης ανάλυση!</p>
+          <h2 data-i18n="fp_title">Fair Play Ενεργό</h2>
+          <p data-i18n="fp_desc">Σε ζωντανές παρτίδες εναντίον ανθρώπων (ή rated), η μπάρα αξιολόγησης, τα βελάκια best move και ο AI προπονητής αποκρύπτονται πλήρως. Μόλις ολοκληρωθεί η παρτίδα, θα ξεκλειδωθεί η πλήρης ανάλυση!</p>
         </div>
 
         <div id="coach-content">
           <div class="coach-card" id="coach-card">
             <div class="coach-card-header">
               <div class="move-badge-wrap">
-                <span class="move-class-pill" id="move-class-pill">Έτοιμο</span>
-                <span class="move-san-title" id="move-san-title">Επίλεξε παρτίδα ή ξεκίνησε αγώνα</span>
+                <span class="move-class-pill" id="move-class-pill" data-i18n="ready">Έτοιμο</span>
+                <span class="move-san-title" id="move-san-title" data-i18n="choose_game">Επίλεξε παρτίδα ή ξεκίνησε αγώνα</span>
               </div>
               <div class="header-right-tags">
                 <button type="button" class="btn-legend" popovertarget="legend-popover" aria-label="Υπόμνημα συμβόλων σκακιού" title="Τι σημαίνουν τα σύμβολα (!, ★, ??, κ.λπ.)">
                   <span aria-hidden="true">ℹ️</span>
-                  <span>Σύμβολα</span>
+                  <span data-i18n="btn_symbols">Σύμβολα</span>
                 </button>
                 <span class="source-tag" id="comment-source-tag">3-Tier Engine</span>
               </div>
@@ -221,14 +225,14 @@
 
           <div class="summary-strip hidden" id="review-summary-strip" aria-label="Στατιστικά ακρίβειας παρτίδας">
             <div class="summary-box">
-              <span class="summary-label">⚪ Ακρίβεια Λευκών</span>
+              <span class="summary-label" data-i18n="white_acc">⚪ Ακρίβεια Λευκών</span>
               <strong class="summary-value" id="white-accuracy">—</strong>
               <span class="summary-sub" id="white-acpl">ACPL: —</span>
               <div class="class-bar" id="white-class-bar" aria-label="Κατανομή κινήσεων Λευκών"></div>
               <div class="class-legend" id="white-class-legend"></div>
             </div>
             <div class="summary-box">
-              <span class="summary-label">⚫ Ακρίβεια Μαύρων</span>
+              <span class="summary-label" data-i18n="black_acc">⚫ Ακρίβεια Μαύρων</span>
               <strong class="summary-value" id="black-accuracy">—</strong>
               <span class="summary-sub" id="black-acpl">ACPL: —</span>
               <div class="class-bar" id="black-class-bar" aria-label="Κατανομή κινήσεων Μαύρων"></div>
@@ -238,8 +242,8 @@
 
           <div class="eval-chart-wrap" id="eval-chart-wrap">
             <div class="section-mini-title">
-              <span>Καμπύλη Αξιολόγησης</span>
-              <span class="muted-hint" id="chart-hint">Κλικ σε κίνηση για άλμα</span>
+              <span data-i18n="eval_curve">Καμπύλη Αξιολόγησης</span>
+              <span class="muted-hint" id="chart-hint" data-i18n="chart_hint">Κλικ σε κίνηση για άλμα</span>
             </div>
             <svg id="eval-chart" class="eval-chart" viewBox="0 0 400 84" preserveAspectRatio="none" role="img" aria-label="Γράφημα αξιολόγησης παρτίδας"></svg>
           </div>
@@ -247,8 +251,8 @@
 
         <div class="moves-section">
           <div class="section-mini-title">
-            <span>Κινήσεις Παρτίδας</span>
-            <span class="muted-hint" id="moves-count">0 κινήσεις</span>
+            <span data-i18n="game_moves">Κινήσεις Παρτίδας</span>
+            <span class="muted-hint" id="moves-count">0</span>
           </div>
           <div class="moves-list" id="moves-list" role="list" aria-label="Λίστα κινήσεων"></div>
         </div>
@@ -259,15 +263,15 @@
         <form class="recap-search" id="recap-search-form">
           <label for="recap-username-input" class="visually-hidden">Lichess username</label>
           <input type="text" id="recap-username-input" placeholder="Lichess username (ή κενό για demo)" autocomplete="off">
-          <button type="submit" class="btn btn-primary">Φόρτωση</button>
+          <button type="submit" class="btn btn-primary" data-i18n="btn_load">Φόρτωση</button>
         </form>
         <div class="recap-train-bar hidden" id="recap-train-bar">
           <span id="recap-selected-count">0 επιλεγμένες</span>
           <div class="recap-train-actions">
-            <button type="button" class="btn btn-subtle" id="btn-recap-clear-sel">Καθαρισμός</button>
+            <button type="button" class="btn btn-subtle" id="btn-recap-clear-sel" data-i18n="btn_clear">Καθαρισμός</button>
             <button type="button" class="btn btn-accent" id="btn-recap-train-selected">
               <span aria-hidden="true">🧬</span>
-              <span>Εκπαίδευση Bot από επιλεγμένες</span>
+              <span data-i18n="btn_train_selected">Εκπαίδευση Bot από επιλεγμένες</span>
             </button>
           </div>
         </div>
@@ -294,27 +298,27 @@
   <dialog id="dialog-pairing" closedby="any" aria-labelledby="pairing-title">
     <div class="dialog-inner">
       <div class="dialog-header">
-        <h1 id="pairing-title">Ζευγάρωμα με Άνθρωπο</h1>
+        <h1 id="pairing-title" data-i18n="pairing_title">Pair with real player</h1>
         <form method="dialog">
           <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
         </form>
       </div>
-      <p class="dialog-lead">Σε ζωντανές παρτίδες εναντίον ανθρώπων ενεργοποιείται αυτόματα το <strong>Fair Play</strong> (απόκρυψη eval bar, βελακίων και AI).</p>
+      <p class="dialog-lead" data-i18n="pairing_lead">Σε ζωντανές παρτίδες εναντίον πραγματικών παικτών ενεργοποιείται αυτόματα το Fair Play (απόκρυψη eval bar, βελακίων και AI).</p>
 
       <div class="pairing-tabs">
         <section class="pairing-box">
-          <h2>🎲 Τυχαίο Ζευγάρωμα (Board API)</h2>
-          <p class="muted-hint">Υποστηρίζει Rapid &amp; Classical χρόνους.</p>
+          <h2 data-i18n="seek_title">🎲 Random Seek (Board API)</h2>
+          <p class="muted-hint" data-i18n="seek_hint">Υποστηρίζει Rapid &amp; Classical χρόνους.</p>
           <form id="form-seek" class="stack-form">
             <div class="form-row">
-              <label>Χρόνος (λεπτά)
+              <label><span data-i18n="lbl_time">Χρόνος (λεπτά)</span>
                 <select name="time">
-                  <option value="10" selected>10 λεπτά (Rapid)</option>
-                  <option value="15">15 λεπτά (Classical)</option>
-                  <option value="30">30 λεπτά (Classical)</option>
+                  <option value="10" selected>10 (Rapid)</option>
+                  <option value="15">15 (Classical)</option>
+                  <option value="30">30 (Classical)</option>
                 </select>
               </label>
-              <label>Προσαύξηση (δευτ.)
+              <label><span data-i18n="lbl_inc">Προσαύξηση (δευτ.)</span>
                 <select name="increment">
                   <option value="0" selected>+0</option>
                   <option value="5">+5</option>
@@ -324,30 +328,30 @@
             </div>
             <label class="inline-check">
               <input type="checkbox" name="rated">
-              <span>Αξιολογημένη παρτίδα (Rated)</span>
+              <span data-i18n="lbl_rated">Αξιολογημένη παρτίδα (Rated)</span>
             </label>
-            <button type="submit" class="btn btn-primary">Αναζήτηση Αντιπάλου</button>
+            <button type="submit" class="btn btn-primary" data-i18n="btn_seek">Αναζήτηση Αντιπάλου</button>
           </form>
         </section>
 
         <section class="pairing-box">
-          <h2>🎯 Άμεση Πρόκληση Φίλου</h2>
-          <p class="muted-hint">Όλοι οι χρόνοι (Bullet, Blitz, Rapid, Classical).</p>
+          <h2 data-i18n="chal_title">🎯 Direct Challenge</h2>
+          <p class="muted-hint" data-i18n="chal_hint">Όλοι οι χρόνοι (Bullet, Blitz, Rapid, Classical).</p>
           <form id="form-challenge" class="stack-form">
             <label>Lichess Username
-              <input type="text" name="username" required placeholder="π.χ. magnuscarlsen" autocomplete="off">
+              <input type="text" name="username" required placeholder="e.g. magnuscarlsen" autocomplete="off">
             </label>
             <div class="form-row">
-              <label>Χρόνος (λεπτά)
+              <label><span data-i18n="lbl_time">Χρόνος (λεπτά)</span>
                 <select name="time">
-                  <option value="1">1 λεπτό (Bullet)</option>
-                  <option value="3">3 λεπτά (Blitz)</option>
-                  <option value="5" selected>5 λεπτά (Blitz)</option>
-                  <option value="10">10 λεπτά (Rapid)</option>
-                  <option value="15">15 λεπτά (Classical)</option>
+                  <option value="1">1 (Bullet)</option>
+                  <option value="3">3 (Blitz)</option>
+                  <option value="5" selected>5 (Blitz)</option>
+                  <option value="10">10 (Rapid)</option>
+                  <option value="15">15 (Classical)</option>
                 </select>
               </label>
-              <label>Προσαύξηση
+              <label><span data-i18n="lbl_inc">Προσαύξηση</span>
                 <select name="increment">
                   <option value="0">+0</option>
                   <option value="2">+2</option>
@@ -356,14 +360,14 @@
                 </select>
               </label>
             </div>
-            <label>Χρώμα
+            <label><span data-i18n="lbl_color">Χρώμα</span>
               <select name="color">
-                <option value="random" selected>Τυχαίο</option>
-                <option value="white">Λευκά</option>
-                <option value="black">Μαύρα</option>
+                <option value="random" selected>Random</option>
+                <option value="white">White</option>
+                <option value="black">Black</option>
               </select>
             </label>
-            <button type="submit" class="btn btn-accent">Αποστολή Πρόκλησης</button>
+            <button type="submit" class="btn btn-accent" data-i18n="btn_send_challenge">Αποστολή Πρόκλησης</button>
           </form>
         </section>
       </div>
