@@ -1,0 +1,1982 @@
+/* Cloud AI Chess Coach — Take Take Take Frontend Controller
+ * Safe DOM APIs only (no innerHTML with untrusted data).
+ * Supports:
+ *   - Interactive 8x8 chessboard (click-to-move, SVG arrows, flip, promotion)
+ *   - Local Sandbox vs Personalized Bot (ONNX + Stockfish guard) with live AI Coach
+ *   - Lichess Board API Live Stream (SSE) with strict Fair Play enforcement
+ *   - Post-Game Recap Feed + Step-by-step 3-Tier AI Coach Review + Eval Curve
+ */
+
+(() => {
+  'use strict';
+
+  const body = document.body;
+  const BOT_USERNAME = body.dataset.botUsername || 'vas_ai_bot1';
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+  // Crisp inline SVG chess pieces (no external CDN dependency)
+  const PIECE_GLYPHS = {
+    K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+    k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
+  };
+
+  function createPieceSvg(symbol) {
+    const isWhite = symbol === symbol.toUpperCase();
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('class', 'piece-svg');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const text = document.createElementNS(ns, 'text');
+    text.setAttribute('x', '32');
+    text.setAttribute('y', '47');
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '50');
+    text.setAttribute('font-family', '"Segoe UI Symbol","Apple Symbols","Noto Sans Symbols 2",serif');
+    text.setAttribute('fill', isWhite ? '#fffdf8' : '#18202c');
+    text.setAttribute('stroke', isWhite ? '#18202c' : '#f1f5f9');
+    text.setAttribute('stroke-width', isWhite ? '2.2' : '1.1');
+    text.setAttribute('paint-order', 'stroke fill');
+    text.textContent = PIECE_GLYPHS[symbol.toLowerCase()];
+    svg.appendChild(text);
+    return svg;
+  }
+
+  // Application State
+  const state = {
+    mode: 'idle', // 'idle' | 'review' | 'sandbox' | 'live_lichess'
+    fen: START_FEN,
+    orientation: 'white',
+    selectedSq: null,
+    legalMoves: {},
+    lastMove: null, // { from, to }
+    bestMoveUci: null,
+    inCheck: false,
+    fairPlayLocked: false,
+    steps: [],
+    currentPly: 0,
+    evalWhiteCp: 0,
+    mateWhite: null,
+    playerColor: 'white',
+    liveGameId: null,
+    liveOpponent: null,
+    liveRated: false,
+    liveInitialFen: 'startpos',
+    liveLastPgn: '',
+    liveMovesStr: '',
+    eventSource: null,
+    globalEventSource: null,
+    waitingBot: false,
+    pendingPromo: null,
+  };
+
+  // DOM References
+  const boardEl = document.getElementById('chessboard');
+  const arrowsEl = document.getElementById('board-arrows');
+  const evalRailEl = document.getElementById('eval-rail');
+  const evalFillEl = document.getElementById('eval-fill');
+  const evalLabelEl = document.getElementById('eval-label');
+  const boardShellEl = document.querySelector('.board-shell');
+  const fairPlayBadgeEl = document.getElementById('fair-play-badge');
+  const fairPlayIconEl = document.getElementById('fair-play-icon');
+  const fairPlayTextEl = document.getElementById('fair-play-text');
+  const engineStatusPill = document.getElementById('engine-status-pill');
+  const fairPlayLockCard = document.getElementById('fair-play-lock-card');
+  const coachContentEl = document.getElementById('coach-content');
+  const moveClassPill = document.getElementById('move-class-pill');
+  const moveSanTitle = document.getElementById('move-san-title');
+  const commentSourceTag = document.getElementById('comment-source-tag');
+  const coachCommentEl = document.getElementById('coach-comment');
+  const factsGridEl = document.getElementById('facts-grid');
+  const movesListEl = document.getElementById('moves-list');
+  const movesCountEl = document.getElementById('moves-count');
+  const evalChartEl = document.getElementById('eval-chart');
+  const summaryStripEl = document.getElementById('review-summary-strip');
+  const whiteAccEl = document.getElementById('white-accuracy');
+  const blackAccEl = document.getElementById('black-accuracy');
+  const whiteAcplEl = document.getElementById('white-acpl');
+  const blackAcplEl = document.getElementById('black-acpl');
+  const topPlayerName = document.getElementById('top-player-name');
+  const topPlayerRating = document.getElementById('top-player-rating');
+  const bottomPlayerName = document.getElementById('bottom-player-name');
+  const bottomPlayerRating = document.getElementById('bottom-player-rating');
+  const btnResign = document.getElementById('btn-resign');
+  const toastEl = document.getElementById('toast');
+
+  // Web Audio API Sound Synthesizer (works 100% offline, zero external MP3s)
+  let soundEnabled = localStorage.getItem('chess_sound') !== '0';
+  let audioCtx = null;
+  const soundBtn = document.getElementById('btn-sound-toggle');
+  const soundIcon = document.getElementById('sound-icon');
+
+  function updateSoundIcon() {
+    if (soundIcon) soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+    if (soundBtn) soundBtn.setAttribute('aria-pressed', String(!soundEnabled));
+  }
+  updateSoundIcon();
+
+  if (soundBtn) {
+    soundBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem('chess_sound', soundEnabled ? '1' : '0');
+      updateSoundIcon();
+      if (soundEnabled) playSound('move');
+    });
+  }
+
+  function ensureAudio() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function tone(ctx, freq, startOffset, duration, type = 'triangle', gainVal = 0.14, endFreq = null) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    const t0 = ctx.currentTime + startOffset;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(gainVal, t0 + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.02);
+  }
+
+  function playSound(kind) {
+    if (!soundEnabled) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      switch (kind) {
+        case 'capture':
+          tone(ctx, 260, 0, 0.09, 'square', 0.1, 85);
+          tone(ctx, 150, 0.02, 0.11, 'triangle', 0.18, 60);
+          break;
+        case 'castle':
+          tone(ctx, 220, 0, 0.06, 'triangle', 0.15, 110);
+          tone(ctx, 290, 0.09, 0.07, 'triangle', 0.15, 140);
+          break;
+        case 'check':
+          tone(ctx, 660, 0, 0.14, 'sine', 0.12, 520);
+          tone(ctx, 880, 0.05, 0.16, 'triangle', 0.07, 660);
+          break;
+        case 'mate':
+          tone(ctx, 440, 0, 0.25, 'triangle', 0.14);
+          tone(ctx, 554.37, 0.11, 0.28, 'triangle', 0.14);
+          tone(ctx, 659.25, 0.22, 0.42, 'sine', 0.16);
+          break;
+        case 'blunder':
+          tone(ctx, 210, 0, 0.16, 'sawtooth', 0.08, 120);
+          tone(ctx, 145, 0.1, 0.22, 'sawtooth', 0.07, 92);
+          break;
+        case 'good':
+          tone(ctx, 523.25, 0, 0.11, 'sine', 0.09);
+          tone(ctx, 659.25, 0.07, 0.14, 'sine', 0.08);
+          break;
+        default: // normal move wood-clack
+          tone(ctx, 290, 0, 0.065, 'triangle', 0.16, 115);
+          break;
+      }
+    } catch { /* audio blocked before gesture */ }
+  }
+
+  function playStepSound(step) {
+    if (!step || !step.facts) {
+      playSound('move');
+      return;
+    }
+    const f = step.facts;
+    if (f.is_checkmate) return playSound('mate');
+    if (f.gives_check) return playSound('check');
+    if (!state.fairPlayLocked && f.classification === 'blunder') return playSound('blunder');
+    if (f.is_castle) return playSound('castle');
+    if (f.captured_piece) return playSound('capture');
+    if (!state.fairPlayLocked && (f.classification === 'brilliant' || f.classification === 'best')) {
+      playSound('move');
+      setTimeout(() => playSound('good'), 55);
+      return;
+    }
+    playSound('move');
+  }
+
+  // Smooth piece-sliding animation via Web Animations API (respects prefers-reduced-motion)
+  const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function animatePieceMove(fromSq, toSq, pieceSymbol) {
+    if (!fromSq || !toSq || !pieceSymbol || prefersReducedMotion()) return;
+    const fromBtn = boardEl.querySelector(`[data-square="${fromSq}"]`);
+    const toBtn = boardEl.querySelector(`[data-square="${toSq}"]`);
+    if (!fromBtn || !toBtn) return;
+    const rFrom = fromBtn.getBoundingClientRect();
+    const rTo = toBtn.getBoundingClientRect();
+    const dx = rFrom.left - rTo.left;
+    const dy = rFrom.top - rTo.top;
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+
+    const targetSvg = toBtn.querySelector('.piece-svg');
+    if (targetSvg && typeof targetSvg.animate === 'function') {
+      targetSvg.animate(
+        [
+          { transform: `translate(${dx}px, ${dy}px) scale(1.06)` },
+          { transform: 'translate(0px, 0px) scale(1)' },
+        ],
+        { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    }
+  }
+
+  // Mini SVG chessboard thumbnail generator for Recap Feed cards
+  function createMiniBoardSvg(fen, lastMoveUci) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 160 160');
+    svg.setAttribute('class', 'recap-thumb');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Τελική θέση παρτίδας');
+
+    const { board } = parseFen(fen || START_FEN);
+    const lmFrom = lastMoveUci ? lastMoveUci.slice(0, 2) : null;
+    const lmTo = lastMoveUci ? lastMoveUci.slice(2, 4) : null;
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const sq = `${FILES[c]}${8 - r}`;
+        const isLight = (c + (8 - r)) % 2 === 1;
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(c * 20));
+        rect.setAttribute('y', String(r * 20));
+        rect.setAttribute('width', '20');
+        rect.setAttribute('height', '20');
+        let fill = isLight ? '#eae0d2' : '#74967d';
+        if (sq === lmFrom || sq === lmTo) fill = isLight ? '#d4e8b4' : '#65a37e';
+        rect.setAttribute('fill', fill);
+        svg.appendChild(rect);
+
+        const piece = board[sq];
+        if (piece) {
+          const isWhite = piece === piece.toUpperCase();
+          const t = document.createElementNS(ns, 'text');
+          t.setAttribute('x', String(c * 20 + 10));
+          t.setAttribute('y', String(r * 20 + 15.5));
+          t.setAttribute('text-anchor', 'middle');
+          t.setAttribute('font-size', '15.5');
+          t.setAttribute('font-family', '"Segoe UI Symbol","Apple Symbols",serif');
+          t.setAttribute('fill', isWhite ? '#fffdf8' : '#18202c');
+          t.setAttribute('stroke', isWhite ? '#18202c' : '#f1f5f9');
+          t.setAttribute('stroke-width', isWhite ? '0.8' : '0.35');
+          t.setAttribute('paint-order', 'stroke fill');
+          t.textContent = PIECE_GLYPHS[piece.toLowerCase()];
+          svg.appendChild(t);
+        }
+      }
+    }
+    return svg;
+  }
+
+  // Stacked classification breakdown bar for White/Black inside Review Summary Strip
+  function renderBreakdown(barEl, legendEl, counts) {
+    if (!barEl || !legendEl || !counts) return;
+    while (barEl.firstChild) barEl.removeChild(barEl.firstChild);
+    while (legendEl.firstChild) legendEl.removeChild(legendEl.firstChild);
+
+    const brilliant = counts.brilliant || 0;
+    const great = counts.excellent || 0;
+    const good = (counts.best || 0) + (counts.good || 0);
+    const inacc = counts.inaccuracy || 0;
+    const mistake = counts.mistake || 0;
+    const blunder = counts.blunder || 0;
+    const total = brilliant + great + good + inacc + mistake + blunder || 1;
+
+    const addSeg = (cls, val, title) => {
+      if (val <= 0) return;
+      const seg = document.createElement('span');
+      seg.className = `class-seg ${cls}`;
+      seg.style.inlineSize = `${(val / total) * 100}%`;
+      seg.title = `${title}: ${val}`;
+      barEl.appendChild(seg);
+    };
+    addSeg('seg-brilliant', brilliant, 'Λαμπρές (!!)');
+    addSeg('seg-great', great, 'Εξαιρετικές (!)');
+    addSeg('seg-good', good, 'Καλύτερες / Καλές (★ / ✓)');
+    addSeg('seg-inacc', inacc, 'Ανακρίβειες (?!)');
+    addSeg('seg-mistake', mistake, 'Λάθη (?)');
+    addSeg('seg-blunder', blunder, 'Χοντρά λάθη (??)');
+
+    const addLeg = (text) => {
+      const s = document.createElement('span');
+      s.textContent = text;
+      legendEl.appendChild(s);
+    };
+    if (brilliant > 0) addLeg(`!!${brilliant}`);
+    if (great > 0) addLeg(`!${great}`);
+    addLeg(`★/✓${good}`);
+    addLeg(`?!${inacc}`);
+    addLeg(`?${mistake}`);
+    addLeg(`??${blunder}`);
+  }
+
+  // Toast helper (supports Popover API with safe fallback)
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    try {
+      if (typeof toastEl.showPopover === 'function') {
+        toastEl.showPopover();
+      } else {
+        toastEl.classList.remove('hidden');
+      }
+    } catch {
+      // already open
+    }
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      try {
+        if (typeof toastEl.hidePopover === 'function') toastEl.hidePopover();
+      } catch { /* ignore */ }
+    }, 3400);
+  }
+
+  // Light-dismiss fallback for browsers without <dialog closedby="any"> (e.g. Safari)
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let downOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { downOutside = isOutside(e, dialog); });
+      dialog.addEventListener('pointerup', (e) => { if (downOutside && isOutside(e, dialog)) dialog.close(); });
+    }
+  }
+
+  // Invoker command fallback if commandfor isn't supported
+  if (!('commandForElement' in HTMLButtonElement.prototype)) {
+    for (const btn of document.querySelectorAll('button[command="show-modal"][commandfor]')) {
+      btn.addEventListener('click', () => {
+        const dlg = document.getElementById(btn.getAttribute('commandfor'));
+        if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+      });
+    }
+  }
+
+  // Theme Toggle
+  const themeBtn = document.getElementById('btn-theme-toggle');
+  const savedTheme = localStorage.getItem('chess_theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    document.documentElement.setAttribute('data-theme', savedTheme);
+  }
+  themeBtn.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const prefersDark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const effective = cur || (prefersDark ? 'dark' : 'light');
+    const next = effective === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('chess_theme', next);
+  });
+
+  // Parse FEN into 8x8 map
+  function parseFen(fen) {
+    const [placement, turn] = fen.split(' ');
+    const ranks = placement.split('/');
+    const board = {};
+    for (let r = 0; r < 8; r++) {
+      let fileIdx = 0;
+      for (const ch of ranks[r]) {
+        if (ch >= '1' && ch <= '8') {
+          fileIdx += Number(ch);
+        } else {
+          const sq = `${FILES[fileIdx]}${8 - r}`;
+          board[sq] = ch;
+          fileIdx += 1;
+        }
+      }
+    }
+    return { board, turn: turn === 'b' ? 'black' : 'white' };
+  }
+
+  function sqToCoords(sq) {
+    const file = FILES.indexOf(sq[0]);
+    const rank = Number(sq[1]) - 1;
+    const col = state.orientation === 'white' ? file : 7 - file;
+    const row = state.orientation === 'white' ? 7 - rank : rank;
+    return { x: col * 100 + 50, y: row * 100 + 50 };
+  }
+
+  function renderArrows() {
+    while (arrowsEl.firstChild) arrowsEl.removeChild(arrowsEl.firstChild);
+    if (state.fairPlayLocked) return;
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(ns, 'defs');
+    const addMarker = (id, color) => {
+      const m = document.createElementNS(ns, 'marker');
+      m.setAttribute('id', id);
+      m.setAttribute('markerWidth', '4');
+      m.setAttribute('markerHeight', '4');
+      m.setAttribute('refX', '2.5');
+      m.setAttribute('refY', '2');
+      m.setAttribute('orient', 'auto');
+      const p = document.createElementNS(ns, 'polygon');
+      p.setAttribute('points', '0 0, 4 2, 0 4');
+      p.setAttribute('fill', color);
+      m.appendChild(p);
+      defs.appendChild(m);
+    };
+    addMarker('arrow-best', 'rgba(92, 158, 49, 0.88)');
+    addMarker('arrow-brilliant', 'rgba(27, 172, 166, 0.9)');
+    addMarker('arrow-great', 'rgba(74, 144, 226, 0.88)');
+    addMarker('arrow-inacc', 'rgba(229, 179, 23, 0.9)');
+    addMarker('arrow-mistake', 'rgba(230, 126, 34, 0.88)');
+    addMarker('arrow-played', 'rgba(202, 52, 49, 0.88)');
+    arrowsEl.appendChild(defs);
+
+    const drawArrow = (uci, color, markerId, width) => {
+      if (!uci || uci.length < 4) return;
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const p1 = sqToCoords(from);
+      const p2 = sqToCoords(to);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const endX = p2.x - (dx / len) * 20;
+      const endY = p2.y - (dy / len) * 20;
+
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', String(p1.x));
+      line.setAttribute('y1', String(p1.y));
+      line.setAttribute('x2', String(endX));
+      line.setAttribute('y2', String(endY));
+      line.setAttribute('stroke', color);
+      line.setAttribute('stroke-width', String(width));
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('marker-end', `url(#${markerId})`);
+      arrowsEl.appendChild(line);
+    };
+
+    if (state.bestMoveUci) {
+      drawArrow(state.bestMoveUci, 'rgba(92, 158, 49, 0.84)', 'arrow-best', 13);
+    }
+    const step = state.steps[state.currentPly];
+    if (step && step.facts && step.uci) {
+      const cls = step.facts.classification;
+      if (cls === 'blunder') drawArrow(step.uci, 'rgba(202, 52, 49, 0.86)', 'arrow-played', 10);
+      else if (cls === 'mistake') drawArrow(step.uci, 'rgba(230, 126, 34, 0.86)', 'arrow-mistake', 9);
+      else if (cls === 'inaccuracy') drawArrow(step.uci, 'rgba(229, 179, 23, 0.86)', 'arrow-inacc', 8);
+      else if (cls === 'brilliant') drawArrow(step.uci, 'rgba(27, 172, 166, 0.86)', 'arrow-brilliant', 10);
+      else if (cls === 'excellent') drawArrow(step.uci, 'rgba(74, 144, 226, 0.84)', 'arrow-great', 9);
+    }
+  }
+
+  function renderBoard(anim = null) {
+    const { board, turn } = parseFen(state.fen);
+    while (boardEl.firstChild) boardEl.removeChild(boardEl.firstChild);
+
+    const legalTargets = state.selectedSq ? (state.legalMoves[state.selectedSq] || []) : [];
+    const curStep = state.steps[state.currentPly];
+    const badgeFacts = (!state.fairPlayLocked && curStep && curStep.facts && state.lastMove) ? curStep.facts : null;
+
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const fileIdx = state.orientation === 'white' ? col : 7 - col;
+        const rankNum = state.orientation === 'white' ? 8 - row : row + 1;
+        const sq = `${FILES[fileIdx]}${rankNum}`;
+        const isLight = (fileIdx + rankNum) % 2 === 1;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.square = sq;
+        btn.className = `sq ${isLight ? 'light' : 'dark'}`;
+        btn.setAttribute('role', 'gridcell');
+        const piece = board[sq];
+        btn.setAttribute('aria-label', piece ? `${sq} ${piece}` : sq);
+
+        if (state.lastMove && (state.lastMove.from === sq || state.lastMove.to === sq)) {
+          btn.classList.add('last-move');
+        }
+        if (badgeFacts && state.lastMove.to === sq) {
+          btn.classList.add(`sq-cls-${badgeFacts.classification}`);
+          if (badgeFacts.captured_piece) btn.classList.add('capture-pulse');
+        }
+        if (state.selectedSq === sq) {
+          btn.classList.add('selected');
+        }
+        if (state.inCheck && piece && ((turn === 'white' && piece === 'K') || (turn === 'black' && piece === 'k'))) {
+          btn.classList.add('in-check');
+        }
+        if (legalTargets.includes(sq)) {
+          btn.classList.add(piece ? 'legal-capture' : 'legal-dot');
+        }
+
+        if (col === 0) {
+          const rLbl = document.createElement('span');
+          rLbl.className = 'coord-rank';
+          rLbl.textContent = String(rankNum);
+          btn.appendChild(rLbl);
+        }
+        if (row === 7) {
+          const fLbl = document.createElement('span');
+          fLbl.className = 'coord-file';
+          fLbl.textContent = FILES[fileIdx];
+          btn.appendChild(fLbl);
+        }
+        if (piece) {
+          btn.appendChild(createPieceSvg(piece));
+        }
+
+        // On-board move classification badge (e.g., !!, ★, !, ✓, ?!, ?, ??)
+        if (badgeFacts && state.lastMove.to === sq) {
+          const badge = document.createElement('span');
+          badge.className = `move-badge-sq badge-${badgeFacts.classification}`;
+          badge.textContent = badgeFacts.classification_symbol;
+          badge.title = `${badgeFacts.classification_label_el}: ${badgeFacts.san}`;
+          badge.setAttribute('aria-label', badgeFacts.classification_label_el);
+          btn.appendChild(badge);
+        }
+
+        btn.addEventListener('click', () => handleSquareClick(sq));
+        boardEl.appendChild(btn);
+      }
+    }
+    renderArrows();
+
+    if (anim && anim.from && anim.to) {
+      const movedPiece = board[anim.to];
+      animatePieceMove(anim.from, anim.to, movedPiece);
+    }
+  }
+
+  function updateEvalBar() {
+    if (state.fairPlayLocked) {
+      evalRailEl.classList.add('hidden');
+      boardShellEl.classList.add('no-eval');
+      return;
+    }
+    evalRailEl.classList.remove('hidden');
+    boardShellEl.classList.remove('no-eval');
+
+    let pct = 50;
+    let label = '0.0';
+    if (state.mateWhite !== null && state.mateWhite !== undefined) {
+      pct = state.mateWhite > 0 ? 96 : 4;
+      label = state.mateWhite === 0 ? '#' : `M${Math.abs(state.mateWhite)}`;
+    } else {
+      const clamped = Math.max(-1000, Math.min(1000, state.evalWhiteCp));
+      pct = 50 + (Math.tanh(clamped / 360) * 46);
+      const pawns = state.evalWhiteCp / 100;
+      label = `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`;
+    }
+    evalFillEl.style.blockSize = `${pct.toFixed(1)}%`;
+    evalLabelEl.textContent = label;
+  }
+
+  function applyFairPlayUI(locked, badgeText) {
+    state.fairPlayLocked = locked;
+    fairPlayBadgeEl.classList.toggle('locked', locked);
+    fairPlayIconEl.textContent = locked ? '🔒' : '🛡️';
+    fairPlayTextEl.textContent = badgeText;
+    fairPlayLockCard.classList.toggle('hidden', !locked);
+    coachContentEl.classList.toggle('hidden', locked);
+    updateEvalBar();
+    renderArrows();
+  }
+
+  function renderCoachPanel(step) {
+    if (!step) return;
+    const facts = step.facts;
+    moveClassPill.className = 'move-class-pill';
+    while (factsGridEl.firstChild) factsGridEl.removeChild(factsGridEl.firstChild);
+
+    if (!facts) {
+      moveClassPill.textContent = 'Θέση';
+      moveSanTitle.textContent = step.san || 'Έναρξη';
+      commentSourceTag.textContent = '3-Tier Engine';
+      coachCommentEl.textContent = step.comment || 'Έτοιμο για ανάλυση.';
+      return;
+    }
+
+    moveClassPill.classList.add(`cls-${facts.classification}`);
+    const enLabel = facts.classification_label_en ? ` (${facts.classification_label_en})` : '';
+    moveClassPill.textContent = `${facts.classification_symbol} ${facts.classification_label_el}`;
+    moveClassPill.title = `${facts.classification_label_el}${enLabel}: ${facts.classification_desc_el || ''}`;
+    moveSanTitle.textContent = `${facts.move_number}. ${facts.san} (${facts.color_el})`;
+
+    const sourceLabelMap = {
+      gemini: 'Gemini Flash',
+      rule_based: 'Rule-based EL',
+      skipped: 'Ήρεμη κίνηση',
+      intro: 'Αρχή',
+    };
+    commentSourceTag.textContent = sourceLabelMap[step.comment_source] || step.comment_source || 'AI Coach';
+
+    if (step.comment) {
+      coachCommentEl.textContent = step.comment;
+    } else if (step.comment_source === 'skipped') {
+      coachCommentEl.textContent = `Ήρεμη κίνηση (μεταβολή ${facts.eval_diff_cp >= 0 ? '+' : ''}${(facts.eval_diff_cp / 100).toFixed(2)}) — δεν απαιτείται παρέμβαση προπονητή.`;
+    }
+
+    const addChip = (label) => {
+      const chip = document.createElement('span');
+      chip.className = 'fact-chip';
+      chip.textContent = label;
+      factsGridEl.appendChild(chip);
+    };
+
+    const diffPawns = facts.eval_diff_cp / 100;
+    addChip(`Δ: ${diffPawns >= 0 ? '+' : ''}${diffPawns.toFixed(2)}`);
+    if (typeof facts.move_accuracy === 'number') {
+      addChip(`Ακρίβεια: ${facts.move_accuracy.toFixed(1)}%`);
+    }
+    if (facts.best_move_san && facts.best_move_san !== facts.san) {
+      addChip(`Καλύτερη: ${facts.best_move_san}`);
+    }
+    if (facts.hanging_pieces_after && facts.hanging_pieces_after.length) {
+      const h = facts.hanging_pieces_after[0];
+      addChip(`Κρεμασμένο: ${h.piece_name_el} ${h.square}`);
+    }
+    if (facts.lost_castling_right && facts.lost_castling_right.length) {
+      addChip('Απώλεια ροκέ');
+    }
+    if (facts.double_attack_targets && facts.double_attack_targets.length) {
+      addChip('Διπλή απειλή!');
+    }
+    if (facts.gives_check) addChip('Σαχ +');
+    if (facts.is_checkmate) addChip('Ματ #');
+  }
+
+  function renderMovesList() {
+    while (movesListEl.firstChild) movesListEl.removeChild(movesListEl.firstChild);
+    const moveSteps = state.steps.slice(1);
+    movesCountEl.textContent = `${moveSteps.length} ημικινήσεις`;
+
+    for (let i = 0; i < moveSteps.length; i += 2) {
+      const numEl = document.createElement('span');
+      numEl.className = 'move-num';
+      numEl.textContent = `${Math.floor(i / 2) + 1}.`;
+      movesListEl.appendChild(numEl);
+
+      for (const offset of [0, 1]) {
+        const s = moveSteps[i + offset];
+        if (!s) {
+          movesListEl.appendChild(document.createElement('span'));
+          continue;
+        }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `move-btn${state.currentPly === s.ply ? ' active' : ''}`;
+        const sanSpan = document.createElement('span');
+        sanSpan.textContent = s.san;
+        btn.appendChild(sanSpan);
+
+        if (s.facts && !state.fairPlayLocked && ['brilliant', 'excellent', 'inaccuracy', 'mistake', 'blunder'].includes(s.facts.classification)) {
+          const sym = document.createElement('span');
+          sym.className = `move-sym-${s.facts.classification}`;
+          sym.textContent = s.facts.classification_symbol;
+          sym.title = s.facts.classification_label_el;
+          btn.appendChild(sym);
+        }
+        btn.addEventListener('click', () => goToPly(s.ply));
+        movesListEl.appendChild(btn);
+      }
+    }
+  }
+
+  function renderEvalChart() {
+    while (evalChartEl.firstChild) evalChartEl.removeChild(evalChartEl.firstChild);
+    if (state.steps.length < 2) return;
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const w = 400;
+    const h = 84;
+    const midY = h / 2;
+
+    const zeroLine = document.createElementNS(ns, 'line');
+    zeroLine.setAttribute('x1', '0');
+    zeroLine.setAttribute('x2', String(w));
+    zeroLine.setAttribute('y1', String(midY));
+    zeroLine.setAttribute('y2', String(midY));
+    zeroLine.setAttribute('stroke', 'currentColor');
+    zeroLine.setAttribute('stroke-opacity', '0.25');
+    zeroLine.setAttribute('stroke-dasharray', '4 4');
+    evalChartEl.appendChild(zeroLine);
+
+    const pts = state.steps.map((s, idx) => {
+      const x = (idx / (state.steps.length - 1)) * w;
+      const clamped = Math.max(-700, Math.min(700, s.eval_white_cp || 0));
+      const y = midY - (clamped / 700) * (midY - 6);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+
+    const area = document.createElementNS(ns, 'polygon');
+    area.setAttribute('points', `0,${midY} ${pts.join(' ')} ${w},${midY}`);
+    area.setAttribute('fill', 'currentColor');
+    area.setAttribute('fill-opacity', '0.18');
+    evalChartEl.appendChild(area);
+
+    const line = document.createElementNS(ns, 'polyline');
+    line.setAttribute('points', pts.join(' '));
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', 'var(--accent)');
+    line.setAttribute('stroke-width', '2.2');
+    evalChartEl.appendChild(line);
+
+    const markerX = (state.currentPly / (state.steps.length - 1)) * w;
+    const marker = document.createElementNS(ns, 'line');
+    marker.setAttribute('x1', String(markerX));
+    marker.setAttribute('x2', String(markerX));
+    marker.setAttribute('y1', '0');
+    marker.setAttribute('y2', String(h));
+    marker.setAttribute('stroke', 'var(--primary)');
+    marker.setAttribute('stroke-width', '2');
+    evalChartEl.appendChild(marker);
+  }
+
+  evalChartEl.addEventListener('click', (e) => {
+    if (state.steps.length < 2) return;
+    const rect = evalChartEl.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ply = Math.round(ratio * (state.steps.length - 1));
+    goToPly(ply);
+  });
+
+  function goToPly(ply, shouldPlaySound = true) {
+    if (!state.steps.length) return;
+    const prevPly = state.currentPly;
+    const target = Math.max(0, Math.min(state.steps.length - 1, ply));
+    state.currentPly = target;
+    const step = state.steps[target];
+    state.fen = step.fen;
+    state.selectedSq = null;
+    state.evalWhiteCp = step.eval_white_cp || 0;
+    state.mateWhite = step.mate_white ?? null;
+    state.bestMoveUci = state.fairPlayLocked ? null : (step.best_move_uci || null);
+    state.lastMove = step.uci ? { from: step.uci.slice(0, 2), to: step.uci.slice(2, 4) } : null;
+    state.inCheck = Boolean(step.facts && step.facts.gives_check);
+
+    const anim = (target === prevPly + 1 && state.lastMove) ? state.lastMove : null;
+    updateEvalBar();
+    renderBoard(anim);
+    renderMovesList();
+    renderEvalChart();
+    if (!state.fairPlayLocked) renderCoachPanel(step);
+    if (shouldPlaySound && target !== prevPly) playStepSound(step);
+  }
+
+  // Tabs (AI Coach / Recap / Bot Profile Report)
+  const tabCoach = document.getElementById('tab-coach');
+  const tabRecap = document.getElementById('tab-recap');
+  const tabProfile = document.getElementById('tab-profile');
+  const panelCoach = document.getElementById('panel-coach');
+  const panelRecap = document.getElementById('panel-recap');
+  const panelProfile = document.getElementById('panel-profile');
+
+  function switchTab(name) {
+    const map = [
+      ['coach', tabCoach, panelCoach],
+      ['recap', tabRecap, panelRecap],
+      ['profile', tabProfile, panelProfile],
+    ];
+    for (const [key, btn, panel] of map) {
+      if (!btn || !panel) continue;
+      const active = key === name;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+      panel.classList.toggle('hidden', !active);
+    }
+  }
+  tabCoach.addEventListener('click', () => switchTab('coach'));
+  tabRecap.addEventListener('click', () => switchTab('recap'));
+  if (tabProfile) tabProfile.addEventListener('click', () => switchTab('profile'));
+
+  // Controls
+  document.getElementById('btn-first').addEventListener('click', () => goToPly(0));
+  document.getElementById('btn-prev').addEventListener('click', () => goToPly(state.currentPly - 1));
+  document.getElementById('btn-next').addEventListener('click', () => goToPly(state.currentPly + 1));
+  document.getElementById('btn-last').addEventListener('click', () => goToPly(state.steps.length - 1));
+  document.getElementById('btn-flip').addEventListener('click', () => {
+    state.orientation = state.orientation === 'white' ? 'black' : 'white';
+    renderBoard();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (e.key === 'ArrowLeft') goToPly(state.currentPly - 1);
+    else if (e.key === 'ArrowRight') goToPly(state.currentPly + 1);
+    else if (e.key === 'Home') goToPly(0);
+    else if (e.key === 'End') goToPly(state.steps.length - 1);
+  });
+
+  // --- Sandbox / Live Move Interaction ---
+
+  async function refreshSandboxLegal() {
+    const resp = await fetch('/api/sandbox/legal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fen: state.fen }),
+    });
+    const data = await resp.json();
+    state.legalMoves = data.legal || {};
+    state.inCheck = Boolean(data.in_check);
+    return data;
+  }
+
+  function promptPromotion(from, to) {
+    return new Promise((resolve) => {
+      const dlg = document.getElementById('dialog-promotion');
+      const choices = document.getElementById('promo-choices');
+      const handler = (e) => {
+        const btn = e.target.closest('button[data-piece]');
+        if (!btn) return;
+        choices.removeEventListener('click', handler);
+        dlg.close();
+        resolve(`${from}${to}${btn.dataset.piece}`);
+      };
+      choices.addEventListener('click', handler);
+      dlg.showModal();
+    });
+  }
+
+  async function handleSquareClick(sq) {
+    if (state.waitingBot) return;
+    if (state.mode !== 'sandbox' && state.mode !== 'live_lichess') {
+      return;
+    }
+
+    if (state.mode === 'sandbox') {
+      const { turn } = parseFen(state.fen);
+      if (turn !== state.playerColor) return;
+
+      if (!state.selectedSq) {
+        if (state.legalMoves[sq]) {
+          state.selectedSq = sq;
+          renderBoard();
+        }
+        return;
+      }
+
+      if (sq === state.selectedSq) {
+        state.selectedSq = null;
+        renderBoard();
+        return;
+      }
+
+      const targets = state.legalMoves[state.selectedSq] || [];
+      if (!targets.includes(sq)) {
+        state.selectedSq = state.legalMoves[sq] ? sq : null;
+        renderBoard();
+        return;
+      }
+
+      const from = state.selectedSq;
+      state.selectedSq = null;
+      await submitSandboxMove(`${from}${sq}`);
+    } else if (state.mode === 'live_lichess' && state.liveGameId) {
+      const { turn } = parseFen(state.fen);
+      if (turn !== state.playerColor) return;
+
+      if (!state.selectedSq) {
+        if (state.legalMoves[sq]) {
+          state.selectedSq = sq;
+          renderBoard();
+        }
+        return;
+      }
+      if (sq === state.selectedSq) {
+        state.selectedSq = null;
+        renderBoard();
+        return;
+      }
+      const targets = state.legalMoves[state.selectedSq] || [];
+      if (!targets.includes(sq)) {
+        state.selectedSq = state.legalMoves[sq] ? sq : null;
+        renderBoard();
+        return;
+      }
+      const from = state.selectedSq;
+      state.selectedSq = null;
+      let uci = `${from}${sq}`;
+      // Detect pawn promotion
+      const { board } = parseFen(state.fen);
+      const movingPiece = board[from];
+      if (movingPiece && movingPiece.toLowerCase() === 'p' && (sq[1] === '8' || sq[1] === '1')) {
+        uci = await promptPromotion(from, sq);
+      }
+      renderBoard();
+      const resp = await fetch(`/api/board/game/${state.liveGameId}/move/${uci}`, { method: 'POST' });
+      if (!resp.ok) showToast('Η κίνηση δεν έγινε δεκτή από το Lichess.');
+    }
+  }
+
+  async function submitSandboxMove(uci) {
+    const resp = await fetch('/api/sandbox/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fen: state.fen, uci }),
+    });
+    const data = await resp.json();
+    if (data.needs_promotion) {
+      const fullUci = await promptPromotion(uci.slice(0, 2), uci.slice(2, 4));
+      return submitSandboxMove(fullUci);
+    }
+    if (!resp.ok || !data.ok) {
+      showToast(data.error || 'Παράνομη κίνηση.');
+      return;
+    }
+
+    state.fen = data.fen;
+    state.lastMove = { from: data.uci.slice(0, 2), to: data.uci.slice(2, 4) };
+    state.inCheck = Boolean(data.in_check);
+
+    // Live 3-Tier Coach Analysis
+    const analysisResp = await fetch('/api/analyze-position', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fen_before: data.fen_before,
+        last_move_uci: data.uci,
+        fen: data.fen,
+        is_live: false,
+        use_llm: true,
+      }),
+    });
+    const analysis = await analysisResp.json();
+    state.evalWhiteCp = analysis.eval_white_cp || 0;
+    state.mateWhite = analysis.mate_white ?? null;
+    state.bestMoveUci = analysis.best_move_uci || null;
+
+    const newStep = {
+      ply: state.steps.length,
+      fen: data.fen,
+      san: data.san,
+      uci: data.uci,
+      eval_white_cp: state.evalWhiteCp,
+      mate_white: state.mateWhite,
+      best_move_uci: state.bestMoveUci,
+      facts: analysis.facts,
+      comment: analysis.comment,
+      comment_source: analysis.comment_source,
+    };
+    state.steps.push(newStep);
+    state.currentPly = newStep.ply;
+    updateEvalBar();
+    renderBoard(state.lastMove);
+    renderMovesList();
+    renderEvalChart();
+    renderCoachPanel(newStep);
+    playStepSound(newStep);
+
+    if (data.game_over) {
+      showToast(`Τέλος παρτίδας: ${data.result}`);
+      return;
+    }
+
+    // Trigger Personalized Bot reply
+    state.waitingBot = true;
+    try {
+      const botResp = await fetch('/api/demo/bot-move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fen: state.fen }),
+      });
+      const botData = await botResp.json();
+      if (botData.uci) {
+        const applyResp = await fetch('/api/sandbox/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fen: state.fen, uci: botData.uci }),
+        });
+        const applied = await applyResp.json();
+        if (applied.ok) {
+          state.fen = applied.fen;
+          state.lastMove = { from: applied.uci.slice(0, 2), to: applied.uci.slice(2, 4) };
+          state.inCheck = Boolean(applied.in_check);
+
+          const postAnalysisResp = await fetch('/api/analyze-position', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fen_before: applied.fen_before,
+              last_move_uci: applied.uci,
+              fen: applied.fen,
+              is_live: false,
+              use_llm: false,
+            }),
+          });
+          const postAn = await postAnalysisResp.json();
+          state.evalWhiteCp = postAn.eval_white_cp || 0;
+          state.mateWhite = postAn.mate_white ?? null;
+          state.bestMoveUci = postAn.best_move_uci || null;
+
+          const sourceLabel = botData.source === 'user_profile'
+            ? `από τις παρτίδες του @${botData.clone_target}`
+            : botData.source === 'user_style_stockfish'
+              ? `εκτός opening book — στυλ @${botData.clone_target} (Stockfish MultiPV)`
+              : botData.source;
+          const guardNote = botData.guard_triggered
+            ? ` (Blunder Guard ενεργοποιήθηκε: απορρίφθηκε η ${botData.rejected_onnx_san} — απώλεια ${botData.eval_loss_cp} cp)`
+            : '';
+          const botStep = {
+            ply: state.steps.length,
+            fen: applied.fen,
+            san: applied.san,
+            uci: applied.uci,
+            eval_white_cp: state.evalWhiteCp,
+            mate_white: state.mateWhite,
+            best_move_uci: state.bestMoveUci,
+            facts: postAn.facts,
+            comment: `Το @${BOT_USERNAME} έπαιξε ${applied.san} [${sourceLabel}]${guardNote}.`,
+            comment_source: 'rule_based',
+          };
+          state.steps.push(botStep);
+          state.currentPly = botStep.ply;
+          await refreshSandboxLegal();
+          updateEvalBar();
+          renderBoard(state.lastMove);
+          renderMovesList();
+          renderEvalChart();
+          renderCoachPanel(botStep);
+          playStepSound(botStep);
+          if (applied.game_over) showToast(`Τέλος παρτίδας: ${applied.result}`);
+        }
+      }
+    } finally {
+      state.waitingBot = false;
+    }
+  }
+
+  // --- Play vs AI Coach Bot ---
+  document.getElementById('btn-play-bot').addEventListener('click', async () => {
+    switchTab('coach');
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    const resp = await fetch('/api/play-bot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ color: 'white', time: 10, increment: 5 }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showToast(data.error || 'Αδυναμία έναρξης παρτίδας με bot.');
+      return;
+    }
+
+    if (data.mode === 'lichess_bot' && data.game_id) {
+      connectLiveLichessStream(data.game_id, BOT_USERNAME, false);
+      showToast(`Στάλθηκε casual πρόκληση στο @${BOT_USERNAME}!`);
+      return;
+    }
+
+    // Local Sandbox mode
+    state.mode = 'sandbox';
+    state.fen = START_FEN;
+    state.playerColor = 'white';
+    state.orientation = 'white';
+    state.selectedSq = null;
+    state.lastMove = null;
+    state.evalWhiteCp = 0;
+    state.mateWhite = null;
+    state.bestMoveUci = null;
+    const introComment = data.profile_active
+      ? `Casual παρτίδα vs @${BOT_USERNAME} εκπαιδευμένο στις παρτίδες του @${data.clone_style} (${data.profile_summary?.games_analyzed || 0} παρτίδες, ${data.profile_summary?.positions_indexed || 0} θέσεις) + Stockfish Blunder Guard.`
+      : `⚠️ Δεν έχει εκπαιδευτεί ακόμα προφίλ! Το @${BOT_USERNAME} παίζει με default engine. Πάτησε «🧬 Εκπαίδευση Bot» (πάνω δεξιά ή από το Recap Feed) για να μάθει τις δικές σου κινήσεις!`;
+    state.steps = [
+      {
+        ply: 0,
+        fen: START_FEN,
+        san: 'Έναρξη',
+        uci: null,
+        eval_white_cp: 0,
+        mate_white: null,
+        best_move_uci: null,
+        facts: null,
+        comment: introComment,
+        comment_source: 'intro',
+      },
+    ];
+    state.currentPly = 0;
+    summaryStripEl.classList.add('hidden');
+    btnResign.classList.add('hidden');
+    topPlayerName.textContent = `@${BOT_USERNAME}`;
+    topPlayerRating.textContent = data.profile_active ? `Clone @${data.clone_style}` : (data.onnx_active ? 'ONNX Clone' : 'Untrained Fallback');
+    bottomPlayerName.textContent = body.dataset.username || 'Εσύ';
+    bottomPlayerRating.textContent = 'Λευκά';
+    applyFairPlayUI(false, `Casual vs @${BOT_USERNAME} · Live AI Coach Ενεργό`);
+    await refreshSandboxLegal();
+    renderBoard();
+    renderMovesList();
+    renderEvalChart();
+    renderCoachPanel(state.steps[0]);
+    showToast(`Ξεκίνησε casual παρτίδα vs @${BOT_USERNAME}!`);
+  });
+
+  // --- Lichess Live SSE Stream (Board + Clocks + Legal Moves + Fair Play) ---
+  const topClockEl = document.getElementById('top-clock');
+  const bottomClockEl = document.getElementById('bottom-clock');
+
+  function formatClockMs(ms) {
+    if (typeof ms !== 'number' || Number.isNaN(ms)) return '—';
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  async function syncLiveMoves(movesStr, prevMoveCount) {
+    const resp = await fetch('/api/board/sync-moves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        initial_fen: state.liveInitialFen || 'startpos',
+        moves: movesStr || '',
+      }),
+    });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    state.fen = data.fen;
+    state.legalMoves = data.legal || {};
+    state.inCheck = Boolean(data.in_check);
+    state.lastMove = data.last_move ? { from: data.last_move.from, to: data.last_move.to } : null;
+    state.steps = data.steps || [];
+    state.currentPly = Math.max(0, state.steps.length - 1);
+    state.liveLastPgn = data.pgn || '';
+
+    const isNewMove = state.steps.length - 1 > prevMoveCount;
+    const anim = isNewMove && state.lastMove ? state.lastMove : null;
+    renderBoard(anim);
+    renderMovesList();
+    if (isNewMove) {
+      if (data.is_checkmate) playSound('mate');
+      else if (data.in_check) playSound('check');
+      else playSound('move');
+    }
+  }
+
+  function connectLiveLichessStream(gameId, opponent, rated) {
+    if (state.liveGameId === gameId && state.eventSource) return;
+    if (state.eventSource) state.eventSource.close();
+    switchTab('coach');
+    state.mode = 'live_lichess';
+    state.liveGameId = gameId;
+    state.liveOpponent = opponent || 'Lichess Player';
+    state.liveRated = Boolean(rated);
+    state.liveInitialFen = 'startpos';
+    state.liveMovesStr = '';
+    state.selectedSq = null;
+    btnResign.classList.remove('hidden');
+    summaryStripEl.classList.add('hidden');
+
+    const isBot = (state.liveOpponent || '').toLowerCase() === BOT_USERNAME.toLowerCase() && !state.liveRated;
+    applyFairPlayUI(!isBot, isBot ? `Casual vs @${BOT_USERNAME} · Coach Ενεργό` : `Fair Play Ενεργό · vs ${state.liveOpponent}`);
+
+    const es = new EventSource(`/api/board/game/stream/${gameId}`);
+    state.eventSource = es;
+
+    es.onmessage = async (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'error') {
+        showToast('Αποσύνδεση από Lichess live stream.');
+        es.close();
+        state.eventSource = null;
+        return;
+      }
+      if (typeof msg.coach_allowed === 'boolean') {
+        const locked = !msg.coach_allowed;
+        applyFairPlayUI(
+          locked,
+          locked ? `Fair Play Ενεργό · vs ${state.liveOpponent}` : `Coach Ξεκλειδωμένο · ${state.liveOpponent}`
+        );
+      }
+      if (msg.type === 'gameFull') {
+        const w = msg.white?.name || msg.white?.id || 'White';
+        const b = msg.black?.name || msg.black?.id || 'Black';
+        if (msg.opponent_name) state.liveOpponent = msg.opponent_name;
+        if (msg.my_color === 'black' || msg.my_color === 'white') {
+          state.playerColor = msg.my_color;
+          state.orientation = msg.my_color;
+        }
+        state.liveInitialFen = msg.initialFen || 'startpos';
+        if (state.playerColor === 'black') {
+          topPlayerName.textContent = w;
+          topPlayerRating.textContent = msg.white?.rating ? String(msg.white.rating) : 'White';
+          bottomPlayerName.textContent = b;
+          bottomPlayerRating.textContent = msg.black?.rating ? String(msg.black.rating) : 'Black';
+        } else {
+          topPlayerName.textContent = b;
+          topPlayerRating.textContent = msg.black?.rating ? String(msg.black.rating) : 'Black';
+          bottomPlayerName.textContent = w;
+          bottomPlayerRating.textContent = msg.white?.rating ? String(msg.white.rating) : 'White';
+        }
+      }
+
+      const st = msg.type === 'gameFull' ? msg.state : msg;
+      if (st && typeof st.moves === 'string') {
+        const prevCount = state.liveMovesStr ? state.liveMovesStr.trim().split(/\s+/).filter(Boolean).length : 0;
+        if (st.moves !== state.liveMovesStr || msg.type === 'gameFull') {
+          state.liveMovesStr = st.moves;
+          await syncLiveMoves(st.moves, prevCount);
+        }
+        if (typeof st.wtime === 'number' && typeof st.btime === 'number') {
+          if (state.playerColor === 'black') {
+            if (topClockEl) topClockEl.textContent = formatClockMs(st.wtime);
+            if (bottomClockEl) bottomClockEl.textContent = formatClockMs(st.btime);
+          } else {
+            if (topClockEl) topClockEl.textContent = formatClockMs(st.btime);
+            if (bottomClockEl) bottomClockEl.textContent = formatClockMs(st.wtime);
+          }
+        }
+      }
+
+      if (st && st.status && st.status !== 'started' && st.status !== 'created') {
+        btnResign.classList.add('hidden');
+        es.close();
+        state.eventSource = null;
+        applyFairPlayUI(false, `Ολοκληρώθηκε (${st.status}) · AI Review Διαθέσιμο`);
+        showToast(`Η παρτίδα ολοκληρώθηκε (${st.status})! Ξεκινάει το Post-Game AI Review…`);
+        if (state.liveLastPgn) {
+          await loadReviewFromPgn(state.liveLastPgn, {}, false);
+        }
+      }
+    };
+  }
+
+  // Listen to Lichess global event stream + check currently playing games on boot
+  async function attachLichessLiveDiscovery() {
+    if (body.dataset.authenticated !== '1') return;
+
+    try {
+      const playingResp = await fetch('/api/account/playing');
+      if (playingResp.ok) {
+        const playingData = await playingResp.json();
+        const active = (playingData.nowPlaying || [])[0];
+        if (active && active.gameId) {
+          const opp = active.opponent?.username || 'Lichess Player';
+          showToast(`Βρέθηκε ενεργή παρτίδα στο Lichess vs ${opp}! Σύνδεση…`);
+          connectLiveLichessStream(active.gameId, opp, Boolean(active.rated));
+        }
+      }
+    } catch { /* ignore */ }
+
+    if (state.globalEventSource) state.globalEventSource.close();
+    const ges = new EventSource('/api/stream/event');
+    state.globalEventSource = ges;
+    ges.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'gameStart' && msg.game) {
+        const gid = msg.game.gameId || msg.game.id;
+        const opp = msg.game.opponent?.username || 'Lichess Player';
+        if (gid) {
+          const pairDlg = document.getElementById('dialog-pairing');
+          if (pairDlg && pairDlg.open) pairDlg.close();
+          showToast(`Νέα ζωντανή παρτίδα vs ${opp}!`);
+          connectLiveLichessStream(gid, opp, Boolean(msg.game.rated));
+        }
+      }
+    };
+  }
+
+  btnResign.addEventListener('click', async () => {
+    if (!state.liveGameId) return;
+    await fetch(`/api/board/game/${state.liveGameId}/resign`, { method: 'POST' });
+    showToast('Παραιτήθηκες από την παρτίδα.');
+    btnResign.classList.add('hidden');
+  });
+
+  // --- Pairing Dialog Forms ---
+  const pairingFeedback = document.getElementById('pairing-feedback');
+  document.getElementById('form-seek').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    pairingFeedback.textContent = 'Αναζήτηση αντιπάλου…';
+    const resp = await fetch('/api/seek', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        time: Number(fd.get('time')),
+        increment: Number(fd.get('increment')),
+        rated: fd.get('rated') === 'on',
+      }),
+    });
+    const data = await resp.json();
+    pairingFeedback.textContent = data.message || data.error || 'Ολοκληρώθηκε.';
+  });
+
+  document.getElementById('form-challenge').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const username = String(fd.get('username') || '').trim();
+    pairingFeedback.textContent = `Αποστολή πρόκλησης σε ${username}…`;
+    const resp = await fetch('/api/challenge-player', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username,
+        time: Number(fd.get('time')),
+        increment: Number(fd.get('increment')),
+        color: String(fd.get('color') || 'random'),
+      }),
+    });
+    const data = await resp.json();
+    if (resp.ok && data.ok) {
+      pairingFeedback.textContent = `Στάλθηκε πρόκληση στον/στην ${username}!`;
+      if (data.game_id) {
+        document.getElementById('dialog-pairing').close();
+        connectLiveLichessStream(data.game_id, username, false);
+      }
+    } else {
+      pairingFeedback.textContent = data.error || 'Η πρόκληση απέτυχε.';
+    }
+  });
+
+  // --- Post-Game Review from PGN ---
+  async function loadReviewFromPgn(pgn, meta = {}, useLlm = false) {
+    switchTab('coach');
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    btnResign.classList.add('hidden');
+    applyFairPlayUI(false, 'Post-Game AI Review · Ξεκλειδωμένο');
+    coachCommentEl.textContent = 'Ανάλυση παρτίδας με Stockfish & Tactical Detector…';
+    showToast('Εκτελείται ανάλυση παρτίδας…');
+
+    const resp = await fetch('/api/review-game', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pgn, use_llm: useLlm }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      showToast(data.error || 'Αποτυχία ανάλυσης PGN.');
+      return;
+    }
+
+    state.mode = 'review';
+    state.steps = data.steps || [];
+    state.currentPly = 0;
+    const h = data.headers || {};
+    topPlayerName.textContent = meta.black || h.Black || 'Black';
+    topPlayerRating.textContent = meta.blackRating ? String(meta.blackRating) : 'Black';
+    bottomPlayerName.textContent = meta.white || h.White || 'White';
+    bottomPlayerRating.textContent = meta.whiteRating ? String(meta.whiteRating) : 'White';
+
+    if (data.summary) {
+      summaryStripEl.classList.remove('hidden');
+      whiteAccEl.textContent = `${data.summary.white_accuracy}%`;
+      blackAccEl.textContent = `${data.summary.black_accuracy}%`;
+      whiteAcplEl.textContent = `ACPL: ${data.summary.white_acpl}`;
+      blackAcplEl.textContent = `ACPL: ${data.summary.black_acpl}`;
+      if (data.summary.counts) {
+        renderBreakdown(
+          document.getElementById('white-class-bar'),
+          document.getElementById('white-class-legend'),
+          data.summary.counts.white
+        );
+        renderBreakdown(
+          document.getElementById('black-class-bar'),
+          document.getElementById('black-class-legend'),
+          data.summary.counts.black
+        );
+      }
+    }
+
+    goToPly(Math.min(1, state.steps.length - 1), false);
+    showToast(`Ολοκληρώθηκε το AI Review (${data.engine})!`);
+  }
+
+  document.getElementById('form-pgn').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const pgn = String(fd.get('pgn') || '').trim();
+    const useLlm = fd.get('use_llm') === 'on';
+    document.getElementById('dialog-pgn').close();
+    await loadReviewFromPgn(pgn, {}, useLlm);
+  });
+
+  // --- Recap Feed (with per-game selection checkboxes for targeted bot training) ---
+  const recapGrid = document.getElementById('recap-grid');
+  const recapSourceNote = document.getElementById('recap-source-note');
+  const recapTrainBar = document.getElementById('recap-train-bar');
+  const recapSelectedCountEl = document.getElementById('recap-selected-count');
+  const selectedRecapGames = new Map(); // id -> game object
+
+  function updateRecapSelectionBar() {
+    const n = selectedRecapGames.size;
+    if (recapTrainBar) recapTrainBar.classList.toggle('hidden', n === 0);
+    if (recapSelectedCountEl) {
+      recapSelectedCountEl.textContent = n === 1 ? '1 επιλεγμένη παρτίδα' : `${n} επιλεγμένες παρτίδες`;
+    }
+  }
+
+  const clearSelBtn = document.getElementById('btn-recap-clear-sel');
+  if (clearSelBtn) {
+    clearSelBtn.addEventListener('click', () => {
+      selectedRecapGames.clear();
+      for (const cb of recapGrid.querySelectorAll('input[type="checkbox"]')) cb.checked = false;
+      for (const card of recapGrid.querySelectorAll('.recap-card')) card.classList.remove('is-selected');
+      updateRecapSelectionBar();
+    });
+  }
+
+  const trainSelectedBtn = document.getElementById('btn-recap-train-selected');
+  if (trainSelectedBtn) {
+    trainSelectedBtn.addEventListener('click', async () => {
+      const pgns = Array.from(selectedRecapGames.values()).map((g) => g.pgn).filter(Boolean);
+      if (!pgns.length) return;
+      trainSelectedBtn.disabled = true;
+      try {
+        const resp = await fetch('/api/bot/train-profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: body.dataset.username || document.getElementById('recap-username-input').value.trim() || 'custom',
+            pgns,
+            merge: true,
+          }),
+        });
+        const data = await resp.json();
+        showToast(data.message || data.error || 'Ολοκληρώθηκε.');
+        if (resp.ok && data.profile) {
+          renderActiveProfileCard(data.profile);
+          loadHealth();
+          switchTab('profile');
+        }
+      } finally {
+        trainSelectedBtn.disabled = false;
+      }
+    });
+  }
+
+  async function loadRecapFeed(username = '') {
+    const q = username ? `?username=${encodeURIComponent(username)}` : '';
+    const resp = await fetch(`/api/games/recap${q}`);
+    const data = await resp.json();
+    while (recapGrid.firstChild) recapGrid.removeChild(recapGrid.firstChild);
+
+    recapSourceNote.textContent =
+      data.source === 'lichess'
+        ? `Πρόσφατες παρτίδες από Lichess για @${data.username} (τίκαρε όσες θέλεις για εκπαίδευση bot)`
+        : 'Ενδεικτικές παρτίδες Demo (τίκαρε όσες θέλεις για εκπαίδευση bot ή βάλε Lichess username).';
+
+    for (const g of data.games || []) {
+      const card = document.createElement('article');
+      const gKey = g.id || `${g.white}-${g.black}-${g.date}`;
+      card.className = `recap-card${selectedRecapGames.has(gKey) ? ' is-selected' : ''}`;
+
+      // Left: graphical mini chessboard thumbnail of final position
+      const thumb = createMiniBoardSvg(g.final_fen, g.last_move_uci);
+      card.appendChild(thumb);
+
+      // Right: visual matchup & metadata
+      const bodyCol = document.createElement('div');
+      bodyCol.className = 'recap-body';
+
+      const top = document.createElement('div');
+      top.className = 'recap-card-top';
+      const selLabel = document.createElement('label');
+      selLabel.className = 'recap-select-check';
+      const selCb = document.createElement('input');
+      selCb.type = 'checkbox';
+      selCb.checked = selectedRecapGames.has(gKey);
+      selCb.addEventListener('change', () => {
+        if (selCb.checked) {
+          selectedRecapGames.set(gKey, g);
+          card.classList.add('is-selected');
+        } else {
+          selectedRecapGames.delete(gKey);
+          card.classList.remove('is-selected');
+        }
+        updateRecapSelectionBar();
+      });
+      const selTxt = document.createElement('span');
+      selTxt.textContent = 'Επιλογή';
+      selLabel.append(selCb, selTxt);
+
+      const speed = document.createElement('span');
+      speed.className = 'recap-speed';
+      speed.textContent = g.perf || g.speed;
+      top.append(selLabel, speed);
+
+      const players = document.createElement('div');
+      players.className = 'recap-players';
+      const makePlayerRow = (colorCls, name, rating) => {
+        const row = document.createElement('div');
+        row.className = 'recap-player-line';
+        const nm = document.createElement('span');
+        nm.className = 'recap-player-name';
+        const dot = document.createElement('span');
+        dot.className = `player-dot ${colorCls}`;
+        dot.setAttribute('aria-hidden', 'true');
+        const txt = document.createElement('span');
+        txt.textContent = name || '—';
+        nm.append(dot, txt);
+        const rt = document.createElement('span');
+        rt.className = 'recap-player-rating';
+        rt.textContent = rating ? String(rating) : '';
+        row.append(nm, rt);
+        return row;
+      };
+      players.append(
+        makePlayerRow('white', g.white, g.whiteRating),
+        makePlayerRow('black', g.black, g.blackRating)
+      );
+
+      const opening = document.createElement('p');
+      opening.className = 'recap-opening';
+      opening.textContent = g.opening || 'Standard Chess';
+      opening.title = g.opening || '';
+
+      const footer = document.createElement('div');
+      footer.className = 'recap-footer';
+
+      const chips = document.createElement('div');
+      chips.className = 'recap-chip-row';
+      const resPill = document.createElement('span');
+      const viewer = (data.username || '').toLowerCase();
+      let resClass = 'res-draw';
+      let resLabel = '🤝 ½-½';
+      if (g.winner === 'white' || g.winner === 'black') {
+        const winnerName = (g.winner === 'white' ? g.white : g.black || '').toLowerCase();
+        if (viewer && winnerName === viewer) {
+          resClass = 'res-win';
+          resLabel = '🏆 Νίκη';
+        } else if (viewer && ((g.white || '').toLowerCase() === viewer || (g.black || '').toLowerCase() === viewer)) {
+          resClass = 'res-loss';
+          resLabel = '✖ Ήττα';
+        } else {
+          resClass = 'res-win';
+          resLabel = g.winner === 'white' ? '🏆 1-0' : '🏆 0-1';
+        }
+      }
+      resPill.className = `recap-result-pill ${resClass}`;
+      resPill.textContent = resLabel;
+      chips.appendChild(resPill);
+
+      if (g.move_count) {
+        const mc = document.createElement('span');
+        mc.className = 'muted-hint';
+        mc.textContent = `${g.move_count} κιν.`;
+        chips.appendChild(mc);
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary';
+      btn.textContent = 'AI Review';
+      btn.addEventListener('click', () => loadReviewFromPgn(g.pgn, g, false));
+      footer.append(chips, btn);
+
+      bodyCol.append(top, players, opening, footer);
+      card.appendChild(bodyCol);
+      recapGrid.appendChild(card);
+    }
+  }
+
+  document.getElementById('recap-search-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = document.getElementById('recap-username-input').value.trim();
+    loadRecapFeed(val);
+  });
+
+  // Logout
+  const logoutBtn = document.getElementById('btn-logout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      await fetch('/auth/logout', { method: 'POST' });
+      location.reload();
+    });
+  }
+
+  function renderProfileReport(profile) {
+    const emptyEl = document.getElementById('profile-report-empty');
+    const contentEl = document.getElementById('profile-report-content');
+    if (!emptyEl || !contentEl) return;
+    while (contentEl.firstChild) contentEl.removeChild(contentEl.firstChild);
+
+    if (!profile || !profile.games_analyzed) {
+      emptyEl.classList.remove('hidden');
+      contentEl.classList.add('hidden');
+      return;
+    }
+    emptyEl.classList.add('hidden');
+    contentEl.classList.remove('hidden');
+
+    const sf = profile.stockfish_eval;
+    const arch = profile.archetype || { emoji: '♟️', name: 'Ισορροπημένος', summary: '' };
+    const m = profile.style_metrics || {};
+
+    // Hero Elo & Archetype card
+    const hero = document.createElement('div');
+    hero.className = 'elo-hero';
+    const circle = document.createElement('div');
+    circle.className = 'elo-badge-circle';
+    const num = document.createElement('span');
+    num.className = 'elo-badge-num';
+    num.textContent = sf ? `~${sf.estimated_elo}` : '—';
+    const lbl = document.createElement('span');
+    lbl.className = 'elo-badge-lbl';
+    lbl.textContent = sf ? 'Est. Elo' : 'No SF';
+    circle.append(num, lbl);
+
+    const meta = document.createElement('div');
+    meta.className = 'elo-meta';
+    const h3 = document.createElement('h3');
+    h3.textContent = `${arch.emoji} ${arch.name} (@${profile.username})`;
+    const sub = document.createElement('p');
+    sub.textContent = sf
+      ? `${sf.elo_tier} · ACPL: ${sf.acpl} cp · Ακρίβεια: ${sf.accuracy}% (${sf.samples_analyzed} θέσεις, ${sf.confidence || 'μέτρια'} αξιοπιστία)`
+      : `${profile.games_analyzed} παρτίδες · ${profile.positions_indexed} θέσεις`;
+    const desc = document.createElement('p');
+    desc.textContent = arch.summary || '';
+    meta.append(h3, sub, desc);
+    hero.append(circle, meta);
+    contentEl.appendChild(hero);
+
+    // Playstyle Bars
+    const styleSec = document.createElement('div');
+    styleSec.className = 'report-section';
+    const styleH = document.createElement('h3');
+    styleH.textContent = '📊 Δείκτες Στυλ Παιχνιδιού';
+    styleSec.appendChild(styleH);
+    const addBar = (label, pct, valText) => {
+      const row = document.createElement('div');
+      row.className = 'metric-bar-row';
+      const l = document.createElement('span');
+      l.textContent = label;
+      const track = document.createElement('div');
+      track.className = 'metric-track';
+      const fill = document.createElement('div');
+      fill.className = 'metric-fill';
+      fill.style.inlineSize = `${Math.max(4, Math.min(100, pct))}%`;
+      track.appendChild(fill);
+      const v = document.createElement('strong');
+      v.style.textAlign = 'end';
+      v.textContent = valText;
+      row.append(l, track, v);
+      styleSec.appendChild(row);
+    };
+    addBar('Επιθετικότητα', m.aggression_score || 0, `${Math.round(m.aggression_score || 0)}%`);
+    addBar('Ποσοστό Ροκέ', (m.castling_rate || 0) * 100, `${Math.round((m.castling_rate || 0) * 100)}%`);
+    addBar('Έγκαιρο Ροκέ', (m.early_castling_rate || 0) * 100, `${Math.round((m.early_castling_rate || 0) * 100)}%`);
+    addBar('Συλλήψεις', Math.min(100, (m.capture_rate || 0) * 250), `${Math.round((m.capture_rate || 0) * 100)}%`);
+    if (sf) {
+      addBar('Καλές/★ SF', sf.best_rate * 100, `${Math.round(sf.best_rate * 100)}%`);
+      addBar('Blunders (??)', Math.min(100, sf.blunder_rate * 300), `${Math.round(sf.blunder_rate * 100)}%`);
+    }
+    contentEl.appendChild(styleSec);
+
+    // White & Black Repertoire with W/D/L bars
+    const rep = profile.repertoire || { white: [], black: [] };
+    for (const [side, title] of [['white', '⚪ Ανοίγματα με Λευκά'], ['black', '⚫ Ανοίγματα με Μαύρα']]) {
+      const list = rep[side] || [];
+      if (!list.length) continue;
+      const sec = document.createElement('div');
+      sec.className = 'report-section';
+      const sh = document.createElement('h3');
+      sh.textContent = title;
+      sec.appendChild(sh);
+      for (const op of list.slice(0, 4)) {
+        const item = document.createElement('div');
+        item.className = 'rep-item';
+        const head = document.createElement('div');
+        head.className = 'rep-item-head';
+        const nm = document.createElement('strong');
+        nm.textContent = op.name;
+        const st = document.createElement('span');
+        st.className = 'muted-hint';
+        st.textContent = `${op.games} παρτ. · ${op.win_pct}% W`;
+        head.append(nm, st);
+        const bar = document.createElement('div');
+        bar.className = 'rep-wdl-bar';
+        for (const [cls, pct] of [['wdl-w', op.win_pct], ['wdl-d', op.draw_pct], ['wdl-l', op.loss_pct]]) {
+          if (pct > 0) {
+            const seg = document.createElement('span');
+            seg.className = cls;
+            seg.style.inlineSize = `${pct}%`;
+            bar.appendChild(seg);
+          }
+        }
+        item.append(head, bar);
+        sec.appendChild(item);
+      }
+      contentEl.appendChild(sec);
+    }
+
+    // Strategic Recommendations
+    const tips = profile.recommendations || [];
+    if (tips.length) {
+      const tSec = document.createElement('div');
+      tSec.className = 'report-section';
+      const th = document.createElement('h3');
+      th.textContent = '💡 Προτάσεις Βελτίωσης';
+      tSec.appendChild(th);
+      const ul = document.createElement('ul');
+      ul.className = 'tips-list';
+      for (const tip of tips) {
+        const li = document.createElement('li');
+        li.textContent = tip;
+        ul.appendChild(li);
+      }
+      tSec.appendChild(ul);
+      contentEl.appendChild(tSec);
+    }
+
+    const actionRow = document.createElement('div');
+    actionRow.style.display = 'flex';
+    actionRow.style.gap = '0.5rem';
+    const trainBtn = document.createElement('button');
+    trainBtn.type = 'button';
+    trainBtn.className = 'btn btn-subtle';
+    trainBtn.textContent = '🔄 Επανεκπαίδευση';
+    trainBtn.addEventListener('click', () => {
+      const dlg = document.getElementById('dialog-post-login-train');
+      if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+    });
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'btn btn-primary';
+    playBtn.textContent = '🤖 Παίξε με το Clone Bot';
+    playBtn.addEventListener('click', () => document.getElementById('btn-play-bot').click());
+    actionRow.append(trainBtn, playBtn);
+    contentEl.appendChild(actionRow);
+  }
+
+  function renderActiveProfileCard(profile) {
+    renderProfileReport(profile);
+    const box = document.getElementById('active-profile-card');
+    if (!box) return;
+    while (box.firstChild) box.removeChild(box.firstChild);
+    if (!profile || !profile.games_analyzed) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    const add = (txt) => {
+      const c = document.createElement('span');
+      c.className = 'fact-chip';
+      c.textContent = txt;
+      box.appendChild(c);
+    };
+    add(`@${profile.username}`);
+    add(`${profile.games_analyzed} παρτίδες`);
+    add(`${profile.positions_indexed} θέσεις`);
+    if (profile.style_metrics) {
+      add(`Επιθετικότητα: ${profile.style_metrics.aggression_score}/100`);
+      add(`Ροκέ: ${Math.round((profile.style_metrics.castling_rate || 0) * 100)}%`);
+    }
+    for (const op of (profile.top_openings || []).slice(0, 2)) {
+      add(`Άνοιγμα: ${op.name} (${op.count})`);
+    }
+  }
+
+  const trainForm = document.getElementById('form-train-profile');
+  if (trainForm) {
+    trainForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const statusEl = document.getElementById('train-profile-status');
+      const username = document.getElementById('train-username-input').value.trim();
+      statusEl.textContent = 'Λήψη παρτίδων & εκπαίδευση bot…';
+      const resp = await fetch('/api/bot/train-profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username }),
+      });
+      const data = await resp.json();
+      statusEl.textContent = data.message || data.error || 'Ολοκληρώθηκε.';
+      if (resp.ok && data.profile) {
+        renderActiveProfileCard(data.profile);
+        loadHealth();
+        showToast(`Bot εκπαιδεύτηκε από @${data.profile.username}!`);
+      }
+    });
+  }
+
+  // Health & Settings Dialog
+  async function loadHealth() {
+    const resp = await fetch('/api/health');
+    const h = await resp.json();
+    engineStatusPill.textContent = h.stockfish_available
+      ? 'Stockfish: Ενεργό'
+      : 'Fallback Evaluator (Χωρίς Stockfish)';
+
+    const dl = document.getElementById('health-list');
+    while (dl.firstChild) dl.removeChild(dl.firstChild);
+    const profText = h.active_profile
+      ? `✅ @${h.active_profile.username} (${h.active_profile.games_analyzed} παρτίδες)`
+      : 'Δεν έχει εκπαιδευτεί ακόμα';
+    const rows = [
+      ['Bot Username', `@${h.bot_username}`],
+      ['Stockfish', h.stockfish_available ? `✅ ${h.stockfish_path}` : '⚠️ Δεν βρέθηκε (fallback)'],
+      ['User Style Clone', profText],
+      ['ONNX Clone Model', h.onnx_loaded ? `✅ ${h.onnx_model_path} (${h.target_username})` : '⚠️ Δεν βρέθηκε (user profile / fallback)'],
+      ['LLM (Gemini)', h.gemini_configured ? `✅ ${h.gemini_model}` : `⚠️ Χωρίς API key (${h.gemini_model} ανενεργό → rule-based EL)`],
+      ['Blunder Guard Threshold', `${h.blunder_threshold_cp} centipawns`],
+      ['Lichess OAuth2 PKCE', h.authenticated ? '✅ Συνδεδεμένος' : 'Επισκέπτης / Demo'],
+    ];
+    for (const [k, v] of rows) {
+      const div = document.createElement('div');
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      div.append(dt, dd);
+      dl.appendChild(div);
+    }
+    renderActiveProfileCard(h.active_profile);
+  }
+
+  // --- Post-Login Bot Training Onboarding Modal ---
+  const postLoginDlg = document.getElementById('dialog-post-login-train');
+  const postLoginForm = document.getElementById('form-post-login-train');
+  const postLoginMode = document.getElementById('post-login-train-mode');
+  const trainRecentFields = document.getElementById('train-recent-fields');
+  const trainSpecificFields = document.getElementById('train-specific-fields');
+  const postLoginFeedback = document.getElementById('post-login-feedback');
+  const postLoginResultCard = document.getElementById('post-login-result-card');
+  const postLoginPlayBtn = document.getElementById('btn-post-login-play');
+  const postLoginStartBtn = document.getElementById('btn-post-login-start');
+
+  if (postLoginMode && trainRecentFields && trainSpecificFields) {
+    postLoginMode.addEventListener('change', () => {
+      const isSpecific = postLoginMode.value === 'specific';
+      trainRecentFields.classList.toggle('hidden', isSpecific);
+      trainSpecificFields.classList.toggle('hidden', !isSpecific);
+    });
+  }
+
+  if (postLoginForm && postLoginDlg) {
+    postLoginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = body.dataset.username || '';
+      const mode = postLoginMode ? postLoginMode.value : 'recent';
+      postLoginStartBtn.disabled = true;
+
+      let payload = { username };
+      if (mode === 'specific') {
+        const rawIds = (document.getElementById('post-login-game-ids')?.value || '').trim();
+        const gameIds = rawIds ? rawIds.split(/[\s,;]+/).filter(Boolean) : [];
+        let pgnText = (document.getElementById('post-login-pgn-text')?.value || '').trim();
+        const fileInput = document.getElementById('post-login-pgn-file');
+        if (fileInput && fileInput.files && fileInput.files[0]) {
+          const fileContent = await fileInput.files[0].text();
+          pgnText = pgnText ? `${pgnText}\n\n${fileContent}` : fileContent;
+        }
+        const merge = Boolean(document.getElementById('post-login-merge')?.checked);
+        payload = { username, game_ids: gameIds, pgn_text: pgnText, merge };
+        postLoginFeedback.textContent = 'Εκπαίδευση από τις επιλεγμένες παρτίδες…';
+      } else {
+        const maxGames = Number(document.getElementById('post-login-max-games').value || 100);
+        payload = { username, max_games: maxGames };
+        postLoginFeedback.textContent = `Λήψη έως ${maxGames} παρτίδων του @${username} & εκπαίδευση…`;
+      }
+
+      try {
+        const resp = await fetch('/api/bot/train-profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        postLoginFeedback.textContent = data.message || data.error || 'Ολοκληρώθηκε.';
+        if (resp.ok && data.profile) {
+          renderActiveProfileCard(data.profile);
+          while (postLoginResultCard.firstChild) postLoginResultCard.removeChild(postLoginResultCard.firstChild);
+          postLoginResultCard.classList.remove('hidden');
+          const addChip = (t) => {
+            const c = document.createElement('span');
+            c.className = 'fact-chip';
+            c.textContent = t;
+            postLoginResultCard.appendChild(c);
+          };
+          addChip(`${data.profile.games_analyzed} παρτίδες`);
+          addChip(`${data.profile.positions_indexed} θέσεις`);
+          if (data.profile.style_metrics) {
+            addChip(`Επιθετικότητα: ${data.profile.style_metrics.aggression_score}/100`);
+          }
+          for (const op of (data.profile.top_openings || []).slice(0, 2)) {
+            addChip(`${op.name} (${op.count})`);
+          }
+          postLoginPlayBtn.classList.remove('hidden');
+          loadHealth();
+          switchTab('profile');
+          showToast(`Το bot εκπαιδεύτηκε από τις παρτίδες του @${data.profile.username}!`);
+        }
+      } catch {
+        postLoginFeedback.textContent = 'Σφάλμα σύνδεσης κατά την εκπαίδευση.';
+      } finally {
+        postLoginStartBtn.disabled = false;
+      }
+    });
+
+    if (postLoginPlayBtn) {
+      postLoginPlayBtn.addEventListener('click', () => {
+        postLoginDlg.close();
+        document.getElementById('btn-play-bot').click();
+      });
+    }
+    const skipBtn = document.getElementById('btn-post-login-skip');
+    if (skipBtn) {
+      skipBtn.addEventListener('click', () => postLoginDlg.close());
+    }
+  }
+
+  // Initial boot
+  renderBoard();
+  loadHealth();
+  loadRecapFeed(body.dataset.username || '');
+  attachLichessLiveDiscovery();
+
+  // Open post-login bot training modal automatically right after Lichess OAuth callback
+  const params = new URLSearchParams(window.location.search);
+  const shouldOpenTrainModal =
+    (body.dataset.showTrainPrompt === '1' || params.get('auth') === 'ok') &&
+    body.dataset.authenticated === '1' &&
+    Boolean(postLoginDlg);
+
+  if (shouldOpenTrainModal && typeof postLoginDlg.showModal === 'function') {
+    postLoginDlg.showModal();
+  }
+  if (params.has('auth')) {
+    params.delete('auth');
+    const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+  }
+  if (params.get('action') === 'play-bot') {
+    document.getElementById('btn-play-bot')?.click();
+  }
+
+  // Register Service Worker & handle PWA install prompt (Android / Play Store TWA ready)
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+  let deferredInstallPrompt = null;
+  const installBtn = document.getElementById('btn-install-pwa');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (installBtn) installBtn.classList.remove('hidden');
+  });
+  if (installBtn) {
+    installBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      try { await deferredInstallPrompt.userChoice; } catch { /* ignore */ }
+      deferredInstallPrompt = null;
+      installBtn.classList.add('hidden');
+    });
+  }
+})();

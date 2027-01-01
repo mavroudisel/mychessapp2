@@ -1,0 +1,21 @@
+# Environment & Secrets
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Training artifacts (commit only exported my_chess_bot.onnx, .onnx.data, vocab.npz)
+training/artifacts/
+*.pt
+*.pth
+
+# Local binaries, user profiles & OS files
+bin/stockfish
+user_profiles/
+.DS_Store

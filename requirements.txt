@@ -1,0 +1,9 @@
+# Production dependencies for Render Free (512MB RAM).
+# IMPORTANT: `torch` must NEVER be added here — only `onnxruntime` runs in production.
+Flask>=3.0.0
+gunicorn>=22.0.0
+python-chess>=1.10.0
+numpy>=1.26.0
+requests>=2.31.0
+onnxruntime>=1.18.0
+python-dotenv>=1.0.1

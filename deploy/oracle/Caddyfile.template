@@ -1,0 +1,28 @@
+# Replace YOUR_DOMAIN.duckdns.org (or your custom domain) with the domain pointing to your Oracle VM public IP.
+# Caddy automatically issues & renews free Let's Encrypt HTTPS certificates.
+{$APP_DOMAIN} {
+    encode gzip zstd
+
+    # Security headers
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+    }
+
+    # SSE Live Game Streams — MUST disable response buffering!
+    @sse path /api/stream/event /api/board/game/stream/*
+    reverse_proxy @sse 127.0.0.1:8000 {
+        flush_interval -1
+        transport http {
+            read_timeout 5m
+        }
+    }
+
+    # All other web & API routes
+    reverse_proxy 127.0.0.1:8000 {
+        transport http {
+            read_timeout 2m
+        }
+    }
+}

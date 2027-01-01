@@ -1,0 +1,17 @@
+[Unit]
+Description=Cloud AI Chess Coach 24/7 Lichess Bot Worker (ONNX + Stockfish Guard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/mychessapp
+EnvironmentFile=/opt/mychessapp/.env
+ExecStart=/opt/mychessapp/.venv/bin/python /opt/mychessapp/bot_worker.py
+Restart=always
+RestartSec=8
+
+[Install]
+WantedBy=multi-user.target

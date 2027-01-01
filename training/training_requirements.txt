@@ -1,0 +1,8 @@
+# Dependencies for LOCAL / Google Colab training & ONNX export ONLY.
+# DO NOT install torch in production (Render Free 512MB RAM).
+torch>=2.2.0
+python-chess>=1.10.0
+numpy>=1.26.0
+requests>=2.31.0
+onnx>=1.16.0
+onnxruntime>=1.18.0

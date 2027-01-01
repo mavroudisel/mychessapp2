@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Πολιτική Απορρήτου — ChessCoach AI</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body style="display:block; overflow:auto; padding:1.5rem;">
+  <main style="max-inline-size:760px; margin-inline:auto; background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:1.5rem;">
+    <h1>Πολιτική Απορρήτου — ChessCoach AI</h1>
+    <p><em>Τελευταία ενημέρωση: Ιανουάριος 2027</em></p>
+
+    <h2>1. Ποια δεδομένα χρησιμοποιούμε</h2>
+    <ul>
+      <li><strong>Lichess OAuth2 PKCE:</strong> Όταν επιλέξεις «Login with Lichess», χρησιμοποιούμε το access token μόνο για να εμφανίσουμε το username σου, να ξεκινήσεις/παρακολουθήσεις παρτίδες μέσω Lichess Board API και να διαβάσεις τις δημόσιες/πρόσφατες παρτίδες σου.</li>
+      <li><strong>Προφίλ στυλ bot:</strong> Αν επιλέξεις εκπαίδευση bot, αποθηκεύονται τοπικά στον server μόνο στατιστικά κινήσεων/ανοιγμάτων από τις παρτίδες που επέλεξες.</li>
+      <li><strong>Ανάλυση θέσεων:</strong> Οι θέσεις σκακιού αξιολογούνται από Stockfish στον server. Αν έχει ενεργοποιηθεί προαιρετικά το Google Gemini API από τον διαχειριστή, αποστέλλονται μόνο επαληθευμένα JSON τακτικά facts (όχι προσωπικά στοιχεία).</li>
+    </ul>
+
+    <h2>2. Cookies &amp; Τοπική αποθήκευση</h2>
+    <p>Χρησιμοποιείται ένα ασφαλές session cookie (<code>HttpOnly</code>, <code>SameSite=Lax</code>) αποκλειστικά για τη σύνδεσή σου με το Lichess, καθώς και το <code>localStorage</code> για τις προτιμήσεις θέματος (light/dark) και ήχου.</p>
+
+    <h2>3. Διαγραφή δεδομένων &amp; αποσύνδεση</h2>
+    <p>Μπορείς να αποσυνδεθείς ανά πάσα στιγμή από το κουμπί «Έξοδος», το οποίο ανακαλεί το Lichess OAuth token σου. Μπορείς επίσης να ανακαλέσεις την πρόσβαση από τις ρυθμίσεις ασφαλείας του λογαριασμού σου στο Lichess.</p>
+
+    <h2>4. Επικοινωνία</h2>
+    <p>Για αιτήματα διαγραφής προφίλ ή ερωτήσεις απορρήτου, επικοινώνησε με τον διαχειριστή της εγκατάστασης.</p>
+
+    <p><a class="btn btn-primary" href="/">← Επιστροφή στην εφαρμογή</a></p>
+  </main>
+</body>
+</html>

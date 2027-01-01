@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0e1318">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <title>Cloud AI Chess Coach — Take Take Take Edition</title>
+  <meta name="description" content="Εξατομικευμένο Lichess Bot (ONNX) και σύγχρονος AI Προπονητής Σκακιού στα ελληνικά με Lichess OAuth2 PKCE, Post-Game Recap Feed και Fair Play by Design.">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v=asset_version) }}">
+</head>
+<body
+  data-bot-username="{{ bot_username }}"
+  data-target-username="{{ target_username }}"
+  data-authenticated="{{ '1' if user else '0' }}"
+  data-username="{{ user.username if user else '' }}"
+  data-show-train-prompt="{{ '1' if show_train_prompt else '0' }}"
+>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">♞</div>
+      <div class="brand-copy">
+        <span class="brand-title">ChessCoach AI</span>
+        <span class="brand-sub">Take Take Take Style · Bot <strong>@{{ bot_username }}</strong></span>
+      </div>
+    </div>
+
+    <nav class="topbar-actions" aria-label="Κύριες ενέργειες">
+      <button type="button" class="btn btn-primary" id="btn-play-bot">
+        <span aria-hidden="true">🤖</span>
+        <span>Παίξε με Bot</span>
+      </button>
+      <button type="button" class="btn btn-ghost" id="btn-open-pairing" command="show-modal" commandfor="dialog-pairing">
+        <span aria-hidden="true">⚔️</span>
+        <span>Ζευγάρωμα</span>
+      </button>
+      <button type="button" class="btn btn-ghost" id="btn-open-pgn" command="show-modal" commandfor="dialog-pgn">
+        <span aria-hidden="true">📋</span>
+        <span>PGN Review</span>
+      </button>
+      <button type="button" class="btn btn-ghost hidden" id="btn-install-pwa" title="Εγκατάσταση εφαρμογής στο κινητό/υπολογιστή">
+        <span aria-hidden="true">📲</span>
+        <span>Εγκατάσταση</span>
+      </button>
+      <button type="button" class="btn btn-icon" id="btn-sound-toggle" aria-label="Ενεργοποίηση ή σίγαση ήχων" title="Ήχος">
+        <span aria-hidden="true" id="sound-icon">🔊</span>
+      </button>
+      <button type="button" class="btn btn-icon" id="btn-theme-toggle" aria-label="Εναλλαγή φωτεινού/σκοτεινού θέματος" title="Θέμα">
+        <span aria-hidden="true" id="theme-icon">🌓</span>
+      </button>
+      <button type="button" class="btn btn-icon" id="btn-open-settings" command="show-modal" commandfor="dialog-settings" aria-label="Κατάσταση συστήματος και ρυθμίσεις" title="Κατάσταση συστήματος">
+        <span aria-hidden="true">⚙️</span>
+      </button>
+      {% if user %}
+        <button type="button" class="btn btn-accent" id="btn-open-train-modal" command="show-modal" commandfor="dialog-post-login-train">
+          <span aria-hidden="true">🧬</span>
+          <span>Εκπαίδευση Bot</span>
+        </button>
+        <div class="user-pill">
+          <span class="user-avatar" aria-hidden="true">●</span>
+          <span class="user-name">{{ user.username }}</span>
+          <button type="button" class="btn-link" id="btn-logout">Έξοδος</button>
+        </div>
+      {% else %}
+        <a class="btn btn-accent" href="/auth/login">
+          <span aria-hidden="true">🔑</span>
+          <span>Login with Lichess</span>
+        </a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="workspace">
+    <!-- Left / Primary Stage: Board + Eval Bar + Players -->
+    <section class="stage-column" aria-label="Σκακιέρα και έλεγχοι παρτίδας">
+      <div class="status-banner" id="mode-banner" role="status" aria-live="polite">
+        <span class="status-badge" id="fair-play-badge">
+          <span aria-hidden="true" id="fair-play-icon">🛡️</span>
+          <span id="fair-play-text">Λειτουργία Ανάλυσης &amp; Demo</span>
+        </span>
+        <span class="engine-pill" id="engine-status-pill">Έλεγχος μηχανής…</span>
+      </div>
+
+      <div class="player-strip" id="player-top">
+        <div class="player-meta">
+          <span class="player-dot black" aria-hidden="true"></span>
+          <strong id="top-player-name">@{{ bot_username }}</strong>
+          <span class="player-rating" id="top-player-rating">AI Clone</span>
+        </div>
+        <div class="clock-chip" id="top-clock">—</div>
+      </div>
+
+      <div class="board-shell">
+        <div class="eval-rail" id="eval-rail" aria-label="Μπάρα αξιολόγησης Stockfish">
+          <div class="eval-fill" id="eval-fill" style="block-size: 50%"></div>
+          <span class="eval-label" id="eval-label">0.0</span>
+        </div>
+
+        <div class="board-frame">
+          <div id="chessboard" class="chessboard" role="grid" aria-label="Σκακιέρα 8 επί 8"></div>
+          <svg id="board-arrows" class="board-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        </div>
+      </div>
+
+      <div class="player-strip" id="player-bottom">
+        <div class="player-meta">
+          <span class="player-dot white" aria-hidden="true"></span>
+          <strong id="bottom-player-name">{{ user.username if user else 'Εσύ (Παίκτης)' }}</strong>
+          <span class="player-rating" id="bottom-player-rating">White</span>
+        </div>
+        <div class="clock-chip" id="bottom-clock">—</div>
+      </div>
+
+      <div class="board-controls" role="toolbar" aria-label="Έλεγχοι σκακιέρας">
+        <button type="button" class="btn btn-subtle" id="btn-first" title="Αρχική θέση (Home)" aria-label="Αρχική θέση">⏮</button>
+        <button type="button" class="btn btn-subtle" id="btn-prev" title="Προηγούμενη κίνηση (←)" aria-label="Προηγούμενη κίνηση">◀</button>
+        <button type="button" class="btn btn-subtle" id="btn-next" title="Επόμενη κίνηση (→)" aria-label="Επόμενη κίνηση">▶</button>
+        <button type="button" class="btn btn-subtle" id="btn-last" title="Τελευταία κίνηση (End)" aria-label="Τελευταία κίνηση">⏭</button>
+        <button type="button" class="btn btn-subtle" id="btn-flip" title="Περιστροφή σκακιέρας" aria-label="Περιστροφή σκακιέρας">↕️ Περιστροφή</button>
+        <button type="button" class="btn btn-danger-outline hidden" id="btn-resign">Παραίτηση</button>
+      </div>
+    </section>
+
+    <!-- Right Stage: AI Coach Panel + Eval Chart + Moves + Recap Feed -->
+    <aside class="inspector-column" aria-label="AI Προπονητής και ιστορικό παρτίδων">
+      <div class="tablist tablist-3" role="tablist" aria-label="Καρτέλες επιθεώρησης">
+        <button type="button" role="tab" id="tab-coach" aria-selected="true" aria-controls="panel-coach" class="tab-btn active">
+          <span aria-hidden="true">✨</span> AI Coach
+        </button>
+        <button type="button" role="tab" id="tab-recap" aria-selected="false" aria-controls="panel-recap" class="tab-btn">
+          <span aria-hidden="true">📰</span> Recap
+        </button>
+        <button type="button" role="tab" id="tab-profile" aria-selected="false" aria-controls="panel-profile" class="tab-btn">
+          <span aria-hidden="true">🧬</span> Προφίλ Bot
+        </button>
+      </div>
+
+      <!-- Panel 1: Coach & Moves -->
+      <section id="panel-coach" role="tabpanel" aria-labelledby="tab-coach" class="panel-card">
+        <div id="fair-play-lock-card" class="fair-play-lock hidden">
+          <div class="lock-icon" aria-hidden="true">🔒</div>
+          <h2>Fair Play Ενεργό</h2>
+          <p>Σε ζωντανές παρτίδες εναντίον ανθρώπων (ή rated), η μπάρα αξιολόγησης, τα βελάκια best move και ο AI προπονητής αποκρύπτονται πλήρως. Μόλις ολοκληρωθεί η παρτίδα, θα ξεκλειδωθεί η πλήρης ανάλυση!</p>
+        </div>
+
+        <div id="coach-content">
+          <div class="coach-card" id="coach-card">
+            <div class="coach-card-header">
+              <div class="move-badge-wrap">
+                <span class="move-class-pill" id="move-class-pill">Έτοιμο</span>
+                <span class="move-san-title" id="move-san-title">Επίλεξε παρτίδα ή ξεκίνησε αγώνα</span>
+              </div>
+              <div class="header-right-tags">
+                <button type="button" class="btn-legend" popovertarget="legend-popover" aria-label="Υπόμνημα συμβόλων σκακιού" title="Τι σημαίνουν τα σύμβολα (!, ★, ??, κ.λπ.)">
+                  <span aria-hidden="true">ℹ️</span>
+                  <span>Σύμβολα</span>
+                </button>
+                <span class="source-tag" id="comment-source-tag">3-Tier Engine</span>
+              </div>
+            </div>
+            <p class="coach-comment" id="coach-comment">
+              Πάτησε <strong>«Παίξε με Bot»</strong> για ζωντανό casual παιχνίδι με σχολιασμό, ή άνοιξε το <strong>Recap Feed</strong> για αναλυτικό Post-Game Review με Stockfish, <code>python-chess</code> tactical facts και Gemini Flash.
+            </p>
+            <div class="facts-grid" id="facts-grid"></div>
+          </div>
+
+          <div class="summary-strip hidden" id="review-summary-strip" aria-label="Στατιστικά ακρίβειας παρτίδας">
+            <div class="summary-box">
+              <span class="summary-label">⚪ Ακρίβεια Λευκών</span>
+              <strong class="summary-value" id="white-accuracy">—</strong>
+              <span class="summary-sub" id="white-acpl">ACPL: —</span>
+              <div class="class-bar" id="white-class-bar" aria-label="Κατανομή κινήσεων Λευκών"></div>
+              <div class="class-legend" id="white-class-legend"></div>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">⚫ Ακρίβεια Μαύρων</span>
+              <strong class="summary-value" id="black-accuracy">—</strong>
+              <span class="summary-sub" id="black-acpl">ACPL: —</span>
+              <div class="class-bar" id="black-class-bar" aria-label="Κατανομή κινήσεων Μαύρων"></div>
+              <div class="class-legend" id="black-class-legend"></div>
+            </div>
+          </div>
+
+          <div class="eval-chart-wrap" id="eval-chart-wrap">
+            <div class="section-mini-title">
+              <span>Καμπύλη Αξιολόγησης</span>
+              <span class="muted-hint" id="chart-hint">Κλικ σε κίνηση για άλμα</span>
+            </div>
+            <svg id="eval-chart" class="eval-chart" viewBox="0 0 400 84" preserveAspectRatio="none" role="img" aria-label="Γράφημα αξιολόγησης παρτίδας"></svg>
+          </div>
+        </div>
+
+        <div class="moves-section">
+          <div class="section-mini-title">
+            <span>Κινήσεις Παρτίδας</span>
+            <span class="muted-hint" id="moves-count">0 κινήσεις</span>
+          </div>
+          <div class="moves-list" id="moves-list" role="list" aria-label="Λίστα κινήσεων"></div>
+        </div>
+      </section>
+
+      <!-- Panel 2: Post-Game Recap Feed -->
+      <section id="panel-recap" role="tabpanel" aria-labelledby="tab-recap" class="panel-card hidden">
+        <form class="recap-search" id="recap-search-form">
+          <label for="recap-username-input" class="visually-hidden">Lichess username</label>
+          <input type="text" id="recap-username-input" placeholder="Lichess username (ή κενό για demo)" autocomplete="off">
+          <button type="submit" class="btn btn-primary">Φόρτωση</button>
+        </form>
+        <div class="recap-train-bar hidden" id="recap-train-bar">
+          <span id="recap-selected-count">0 επιλεγμένες</span>
+          <div class="recap-train-actions">
+            <button type="button" class="btn btn-subtle" id="btn-recap-clear-sel">Καθαρισμός</button>
+            <button type="button" class="btn btn-accent" id="btn-recap-train-selected">
+              <span aria-hidden="true">🧬</span>
+              <span>Εκπαίδευση Bot από επιλεγμένες</span>
+            </button>
+          </div>
+        </div>
+        <p class="recap-meta" id="recap-source-note">Φόρτωση πρόσφατων παρτίδων…</p>
+        <div class="recap-grid" id="recap-grid"></div>
+      </section>
+
+      <!-- Panel 3: Rich Trained Bot Profile & Stockfish Elo Report -->
+      <section id="panel-profile" role="tabpanel" aria-labelledby="tab-profile" class="panel-card hidden">
+        <div id="profile-report-empty" class="fair-play-lock">
+          <div class="lock-icon" aria-hidden="true">🧬</div>
+          <h2>Δεν υπάρχει ακόμα εκπαιδευμένο προφίλ</h2>
+          <p>Εκπαίδευσε το bot από τις πρόσφατες ή από συγκεκριμένες παρτίδες σου για να δεις αναλυτικό Stockfish rating (Elo), ανοίγματα, στρατηγικό προφίλ και προτάσεις βελτίωσης.</p>
+          <button type="button" class="btn btn-primary" style="margin-block-start:0.75rem" command="show-modal" commandfor="dialog-post-login-train">
+            Εκπαίδευση Bot τώρα
+          </button>
+        </div>
+        <div id="profile-report-content" class="profile-report hidden"></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Native Modal Dialogs (light-dismiss with closedby="any" + Safari fallback in app.js) -->
+  <dialog id="dialog-pairing" closedby="any" aria-labelledby="pairing-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="pairing-title">Ζευγάρωμα με Άνθρωπο</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
+        </form>
+      </div>
+      <p class="dialog-lead">Σε ζωντανές παρτίδες εναντίον ανθρώπων ενεργοποιείται αυτόματα το <strong>Fair Play</strong> (απόκρυψη eval bar, βελακίων και AI).</p>
+
+      <div class="pairing-tabs">
+        <section class="pairing-box">
+          <h2>🎲 Τυχαίο Ζευγάρωμα (Board API)</h2>
+          <p class="muted-hint">Υποστηρίζει Rapid &amp; Classical χρόνους.</p>
+          <form id="form-seek" class="stack-form">
+            <div class="form-row">
+              <label>Χρόνος (λεπτά)
+                <select name="time">
+                  <option value="10" selected>10 λεπτά (Rapid)</option>
+                  <option value="15">15 λεπτά (Classical)</option>
+                  <option value="30">30 λεπτά (Classical)</option>
+                </select>
+              </label>
+              <label>Προσαύξηση (δευτ.)
+                <select name="increment">
+                  <option value="0" selected>+0</option>
+                  <option value="5">+5</option>
+                  <option value="10">+10</option>
+                </select>
+              </label>
+            </div>
+            <label class="inline-check">
+              <input type="checkbox" name="rated">
+              <span>Αξιολογημένη παρτίδα (Rated)</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Αναζήτηση Αντιπάλου</button>
+          </form>
+        </section>
+
+        <section class="pairing-box">
+          <h2>🎯 Άμεση Πρόκληση Φίλου</h2>
+          <p class="muted-hint">Όλοι οι χρόνοι (Bullet, Blitz, Rapid, Classical).</p>
+          <form id="form-challenge" class="stack-form">
+            <label>Lichess Username
+              <input type="text" name="username" required placeholder="π.χ. magnuscarlsen" autocomplete="off">
+            </label>
+            <div class="form-row">
+              <label>Χρόνος (λεπτά)
+                <select name="time">
+                  <option value="1">1 λεπτό (Bullet)</option>
+                  <option value="3">3 λεπτά (Blitz)</option>
+                  <option value="5" selected>5 λεπτά (Blitz)</option>
+                  <option value="10">10 λεπτά (Rapid)</option>
+                  <option value="15">15 λεπτά (Classical)</option>
+                </select>
+              </label>
+              <label>Προσαύξηση
+                <select name="increment">
+                  <option value="0">+0</option>
+                  <option value="2">+2</option>
+                  <option value="3" selected>+3</option>
+                  <option value="5">+5</option>
+                </select>
+              </label>
+            </div>
+            <label>Χρώμα
+              <select name="color">
+                <option value="random" selected>Τυχαίο</option>
+                <option value="white">Λευκά</option>
+                <option value="black">Μαύρα</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-accent">Αποστολή Πρόκλησης</button>
+          </form>
+        </section>
+      </div>
+      <p class="dialog-feedback" id="pairing-feedback" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-pgn" closedby="any" aria-labelledby="pgn-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="pgn-title">Εισαγωγή PGN για AI Review</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
+        </form>
+      </div>
+      <form id="form-pgn" class="stack-form">
+        <label>Επικόλλησε το PGN της παρτίδας
+          <textarea name="pgn" rows="7" required placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+        </label>
+        <label class="inline-check">
+          <input type="checkbox" name="use_llm">
+          <span>Χρήση Gemini Flash για τα σημαντικά λάθη (αν υπάρχει API key)</span>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" class="btn btn-primary">Ανάλυση Παρτίδας</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-settings" closedby="any" aria-labelledby="settings-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="settings-title">Κατάσταση Συστήματος</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
+        </form>
+      </div>
+      <dl class="health-list" id="health-list">
+        <div><dt>Φόρτωση…</dt><dd>Παρακαλώ περιμένετε</dd></div>
+      </dl>
+      <section class="profile-train-box" aria-labelledby="bot-clone-title">
+        <h2 id="bot-clone-title">🧬 Προσωποποίηση Bot από Lichess Παρτίδες</h2>
+        <p class="muted-hint">Όταν κάνεις Login with Lichess, το bot μαθαίνει αυτόματα τα ανοίγματα και το στυλ σου. Μπορείς και χειροκίνητα να εκπαιδεύσεις/ανανεώσεις το προφίλ:</p>
+        <form id="form-train-profile" class="recap-search">
+          <label for="train-username-input" class="visually-hidden">Lichess username για εκπαίδευση</label>
+          <input type="text" id="train-username-input" placeholder="Lichess username (κενό = ο συνδεδεμένος)" value="{{ user.username if user else '' }}" autocomplete="off">
+          <button type="submit" class="btn btn-primary" id="btn-train-profile">Εκπαίδευση</button>
+        </form>
+        <p class="dialog-feedback" id="train-profile-status" role="status" aria-live="polite"></p>
+        <div id="active-profile-card" class="active-profile-card hidden"></div>
+      </section>
+      <div class="dialog-actions">
+        <form method="dialog">
+          <button type="submit" class="btn btn-subtle">Κλείσιμο</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-promotion" aria-labelledby="promo-title">
+    <div class="dialog-inner dialog-compact">
+      <h1 id="promo-title">Επιλογή Προαγωγής</h1>
+      <div class="promo-choices" id="promo-choices">
+        <button type="button" class="promo-btn" data-piece="q" aria-label="Βασίλισσα">♛</button>
+        <button type="button" class="promo-btn" data-piece="r" aria-label="Πύργος">♜</button>
+        <button type="button" class="promo-btn" data-piece="b" aria-label="Αξιωματικός">♝</button>
+        <button type="button" class="promo-btn" data-piece="n" aria-label="Ίππος">♞</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="legend-popover" class="legend-popover" popover aria-label="Διεθνής σημασιολογία συμβόλων κινήσεων">
+    <div class="legend-head">
+      <strong>Διεθνή Σύμβολα Κινήσεων (FIDE / Lichess / Chess.com)</strong>
+      <button type="button" class="btn btn-icon" popovertarget="legend-popover" popovertargetaction="hide" aria-label="Κλείσιμο υπομνήματος">✕</button>
+    </div>
+    <ul class="legend-list">
+      <li><span class="legend-badge badge-brilliant">!!</span><div><strong>Λαμπρή (Brilliant)</strong><p>Θυσία ή εξαιρετικό τακτικό εύρημα υψηλού επιπέδου.</p></div></li>
+      <li><span class="legend-badge badge-excellent">!</span><div><strong>Εξαιρετική (Great)</strong><p>Πολύ δυνατή κίνηση κοντά στην κορυφαία (11–30 cp).</p></div></li>
+      <li><span class="legend-badge badge-best">★</span><div><strong>Καλύτερη (Best)</strong><p>Η #1 επιλογή του Stockfish (≤ 10 cp απώλεια).</p></div></li>
+      <li><span class="legend-badge badge-good">✓</span><div><strong>Καλή (Good)</strong><p>Σταθερή, υγιής κίνηση χωρίς πρόβλημα (31–60 cp).</p></div></li>
+      <li><span class="legend-badge badge-inaccuracy">?!</span><div><strong>Ανακρίβεια (Inaccuracy)</strong><p>Επιτρέπει μικρή βελτίωση στον αντίπαλο (61–110 cp).</p></div></li>
+      <li><span class="legend-badge badge-mistake">?</span><div><strong>Λάθος (Mistake)</strong><p>Αισθητή απώλεια θέσης ή ευκαιρίας (111–220 cp).</p></div></li>
+      <li><span class="legend-badge badge-blunder">??</span><div><strong>Χοντρό λάθος (Blunder)</strong><p>Σοβαρό λάθος (&gt; 220 cp απώλεια ή χάνει/επιτρέπει ματ).</p></div></li>
+    </ul>
+  </div>
+
+  <!-- Post-Login Onboarding Modal: Train personalized AI Bot immediately after Lichess login -->
+  <dialog id="dialog-post-login-train" closedby="any" aria-labelledby="post-login-title">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="post-login-title">🎉 Καλώς ήρθες, @{{ user.username if user else '' }}!</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
+        </form>
+      </div>
+      <p class="dialog-lead">
+        Εκπαίδευσε το <strong>προσωπικό σου AI Bot</strong> πάνω στις δικές σου παρτίδες στο Lichess — είτε από τις πιο πρόσφατες είτε από <strong>συγκεκριμένες παρτίδες (IDs / PGN)</strong>. Μπορείς επίσης να τικάρεις παρτίδες στο <em>Recap Feed</em>.
+      </p>
+      <form id="form-post-login-train" class="stack-form">
+        <div class="train-mode-box">
+          <label>Τρόπος εκπαίδευσης
+            <select id="post-login-train-mode">
+              <option value="recent" selected>Πρόσφατες παρτίδες από Lichess</option>
+              <option value="specific">Συγκεκριμένες παρτίδες (Lichess IDs / URLs ή PGN)</option>
+            </select>
+          </label>
+        </div>
+        <div id="train-recent-fields" class="stack-form">
+          <label>Αριθμός πρόσφατων παρτίδων
+            <select name="max_games" id="post-login-max-games">
+              <option value="50">50 πρόσφατες παρτίδες (γρήγορο)</option>
+              <option value="100" selected>100 πρόσφατες παρτίδες (προτεινόμενο)</option>
+              <option value="200">200 πρόσφατες παρτίδες (πιο πλήρες)</option>
+            </select>
+          </label>
+        </div>
+        <div id="train-specific-fields" class="stack-form hidden">
+          <label>Lichess Game IDs ή URLs (ένα ανά γραμμή ή με κόμμα)
+            <textarea id="post-login-game-ids" rows="2" placeholder="https://lichess.org/AbCdEfGh&#10;XyZ12345"></textarea>
+          </label>
+          <label>Ή επικόλλησε PGN συγκεκριμένων παρτίδων
+            <textarea id="post-login-pgn-text" rows="4" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6 ..."></textarea>
+          </label>
+          <label>Ή ανέβασε αρχείο .pgn
+            <input type="file" id="post-login-pgn-file" accept=".pgn,.txt">
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="post-login-merge" checked>
+            <span>Συγχώνευση με το υπάρχον προφίλ (αν υπάρχει)</span>
+          </label>
+        </div>
+        <p class="dialog-feedback" id="post-login-feedback" role="status" aria-live="polite"></p>
+        <div id="post-login-result-card" class="active-profile-card hidden"></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-subtle" id="btn-post-login-skip">Όχι τώρα</button>
+          <button type="submit" class="btn btn-primary" id="btn-post-login-start">
+            <span aria-hidden="true">🧬</span>
+            <span>Εκπαίδευση Bot τώρα</span>
+          </button>
+          <button type="button" class="btn btn-accent hidden" id="btn-post-login-play">
+            <span aria-hidden="true">🤖</span>
+            <span>Παίξε με το Clone Bot</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='app.js', v=asset_version) }}" defer></script>
+</body>
+</html>

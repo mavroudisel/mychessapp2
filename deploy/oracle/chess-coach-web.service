@@ -1,0 +1,19 @@
+[Unit]
+Description=Cloud AI Chess Coach Web App (Gunicorn + Stockfish)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/mychessapp
+EnvironmentFile=/opt/mychessapp/.env
+Environment="PORT=8000"
+Environment="FLASK_ENV=production"
+ExecStart=/opt/mychessapp/.venv/bin/gunicorn hybrid_coach_app:app --bind 127.0.0.1:8000 --workers 1 --threads 8 --timeout 120 --access-logfile - --error-logfile -
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

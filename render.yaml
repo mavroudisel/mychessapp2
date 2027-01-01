@@ -1,0 +1,38 @@
+# Render Blueprint — 1-click deployment for Cloud AI Chess Coach & Personalized Bot
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: chess-coach-web
+    env: python
+    plan: free
+    buildCommand: chmod +x render_build.sh && ./render_build.sh
+    startCommand: gunicorn hybrid_coach_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /api/health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_SECRET_KEY
+        generateValue: true
+      - key: BOT_USERNAME
+        value: vas_ai_bot1
+      - key: LICHESS_CLIENT_ID
+        value: cloud-ai-chess-coach
+      - key: BLUNDER_THRESHOLD_CP
+        value: "250"
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      # Set these securely inside the Render Dashboard:
+      # - LICHESS_REDIRECT_URI=https://chess-coach-web.onrender.com/auth/callback
+      # - GEMINI_API_KEY=... (optional)
+
+  # Optional 24/7 Lichess Bot Worker (requires Starter plan or Railway/Fly.io/VPS)
+  # - type: worker
+  #   name: chess-coach-bot-worker
+  #   env: python
+  #   buildCommand: chmod +x render_build.sh && ./render_build.sh
+  #   startCommand: python3 bot_worker.py
+  #   envVars:
+  #     - key: LICHESS_BOT_TOKEN
+  #       sync: false
+  #     - key: BOT_USERNAME
+  #       value: vas_ai_bot1
