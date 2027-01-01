@@ -1723,6 +1723,71 @@ textarea {
   }
 }
 
+/* Time-control selector chips inside training modal */
+.perf-fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  margin: 0;
+}
+.perf-fieldset legend {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding-inline: 0.25rem;
+}
+.perf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.perf-chip {
+  display: inline-flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Mobile & Tablet Inline AI Commentary Strip (board + AI text on SAME screen!) */
+.mobile-coach-strip {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .board-shell {
+    max-inline-size: min(100%, 52dvh);
+    margin-inline: auto;
+  }
+  .mobile-coach-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 0.82rem;
+    line-height: 1.38;
+  }
+  .mobile-coach-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+  }
+  .mobile-coach-strip p {
+    margin: 0;
+    color: var(--text);
+  }
+}
+
 /* Final cascade override: guarantees exact 1:1 square board fitting PC viewport */
 @media (min-width: 961px) {
   .stage-column {

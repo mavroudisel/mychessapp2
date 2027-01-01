@@ -581,16 +581,24 @@ def fetch_specific_game_pgns(
     return pgns
 
 
+ALLOWED_PERF_TYPES = {"ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"}
+
+
 def fetch_and_build_profile(
     username: str,
     max_games: int = 80,
     access_token: str | None = None,
+    perf_types: list[str] | None = None,
     timeout: int = 30,
 ) -> dict[str, Any]:
-    """Download a user's recent Lichess games and build their weighted style profile."""
+    """Download a user's recent Lichess games (filtered by time controls) and build their weighted style profile."""
     username = username.strip()
     if not username:
         raise ValueError("Missing Lichess username.")
+
+    clean_perfs = [p for p in (perf_types or []) if p in ALLOWED_PERF_TYPES]
+    if not clean_perfs:
+        clean_perfs = ["ultraBullet", "bullet", "blitz", "rapid", "classical"]
 
     headers = {
         "Accept": "application/x-ndjson",
@@ -605,7 +613,7 @@ def fetch_and_build_profile(
             "max": min(200, max(10, int(max_games))),
             "pgnInJson": "true",
             "opening": "true",
-            "perfType": "ultraBullet,bullet,blitz,rapid,classical",
+            "perfType": ",".join(clean_perfs),
         },
         headers=headers,
         timeout=timeout,
@@ -622,6 +630,7 @@ def fetch_and_build_profile(
             pgns.append(pgn)
 
     profile = build_profile_from_pgns(pgns, username)
+    profile["perf_types"] = clean_perfs
     if profile["games_analyzed"] > 0:
         save_user_profile({k: v for k, v in profile.items() if not k.startswith("_")})
     return profile
@@ -637,6 +646,7 @@ def summarize_profile(profile: dict[str, Any] | None) -> dict[str, Any] | None:
         "positions_indexed": profile.get("positions_indexed", 0),
         "total_player_moves": profile.get("total_player_moves", 0),
         "updated_at": profile.get("updated_at"),
+        "perf_types": profile.get("perf_types", []),
         "weighting": profile.get("weighting", "recency_decay + outcome_boost"),
         "top_openings": profile.get("top_openings", []),
         "repertoire": profile.get("repertoire", {"white": [], "black": []}),

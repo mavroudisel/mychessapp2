@@ -123,6 +123,15 @@
         <button type="button" class="btn btn-subtle" id="btn-flip" title="Περιστροφή σκακιέρας" aria-label="Περιστροφή σκακιέρας">↕️ Περιστροφή</button>
         <button type="button" class="btn btn-danger-outline hidden" id="btn-resign">Παραίτηση</button>
       </div>
+
+      <!-- Compact inline AI commentary strip for Mobile / Tablet (board + AI text on SAME screen!) -->
+      <div class="mobile-coach-strip hidden" id="mobile-coach-strip" role="status" aria-live="polite">
+        <div class="mobile-coach-head">
+          <span class="move-class-pill" id="mob-class-pill">Έτοιμο</span>
+          <strong id="mob-san-title">—</strong>
+        </div>
+        <p id="mob-coach-text"></p>
+      </div>
     </section>
 
     <!-- Right Stage: AI Coach Panel + Eval Chart + Moves + Recap Feed -->
@@ -430,6 +439,16 @@
               <option value="200">200 πρόσφατες παρτίδες (πιο πλήρες)</option>
             </select>
           </label>
+          <fieldset class="perf-fieldset">
+            <legend>Διάρκεια παρτίδων (Ρυθμοί Lichess)</legend>
+            <div class="perf-chips">
+              <label class="perf-chip"><input type="checkbox" name="perf_types" value="bullet"> Bullet</label>
+              <label class="perf-chip"><input type="checkbox" name="perf_types" value="blitz"> Blitz</label>
+              <label class="perf-chip"><input type="checkbox" name="perf_types" value="rapid" checked> Rapid</label>
+              <label class="perf-chip"><input type="checkbox" name="perf_types" value="classical" checked> Classical</label>
+              <label class="perf-chip"><input type="checkbox" name="perf_types" value="correspondence"> Corresp.</label>
+            </div>
+          </fieldset>
         </div>
         <div id="train-specific-fields" class="stack-form hidden">
           <label>Lichess Game IDs ή URLs (ένα ανά γραμμή ή με κόμμα)

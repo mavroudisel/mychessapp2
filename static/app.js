@@ -145,6 +145,10 @@
   const commentSourceTag = document.getElementById('comment-source-tag');
   const coachCommentEl = document.getElementById('coach-comment');
   const factsGridEl = document.getElementById('facts-grid');
+  const mobileCoachStrip = document.getElementById('mobile-coach-strip');
+  const mobClassPill = document.getElementById('mob-class-pill');
+  const mobSanTitle = document.getElementById('mob-san-title');
+  const mobCoachText = document.getElementById('mob-coach-text');
   const movesListEl = document.getElementById('moves-list');
   const movesCountEl = document.getElementById('moves-count');
   const evalChartEl = document.getElementById('eval-chart');
@@ -632,6 +636,7 @@
     fairPlayTextEl.textContent = badgeText;
     fairPlayLockCard.classList.toggle('hidden', !locked);
     coachContentEl.classList.toggle('hidden', locked);
+    if (locked && mobileCoachStrip) mobileCoachStrip.classList.add('hidden');
     updateEvalBar();
     renderArrows();
   }
@@ -647,6 +652,13 @@
       moveSanTitle.textContent = step.san || 'Έναρξη';
       commentSourceTag.textContent = '3-Tier Engine';
       coachCommentEl.textContent = step.comment || 'Έτοιμο για ανάλυση.';
+      if (mobileCoachStrip && mobClassPill && mobSanTitle && mobCoachText) {
+        mobileCoachStrip.classList.toggle('hidden', state.fairPlayLocked);
+        mobClassPill.className = 'move-class-pill';
+        mobClassPill.textContent = 'Θέση';
+        mobSanTitle.textContent = step.san || 'Έναρξη';
+        mobCoachText.textContent = coachCommentEl.textContent;
+      }
       return;
     }
 
@@ -668,6 +680,15 @@
       coachCommentEl.textContent = step.comment;
     } else if (step.comment_source === 'skipped') {
       coachCommentEl.textContent = `Ήρεμη κίνηση (μεταβολή ${facts.eval_diff_cp >= 0 ? '+' : ''}${(facts.eval_diff_cp / 100).toFixed(2)}) — δεν απαιτείται παρέμβαση προπονητή.`;
+    }
+
+    // Mirror compact AI commentary right below the board on mobile / tablet
+    if (mobileCoachStrip && mobClassPill && mobSanTitle && mobCoachText) {
+      mobileCoachStrip.classList.toggle('hidden', state.fairPlayLocked);
+      mobClassPill.className = moveClassPill.className;
+      mobClassPill.textContent = moveClassPill.textContent;
+      mobSanTitle.textContent = moveSanTitle.textContent;
+      mobCoachText.textContent = coachCommentEl.textContent;
     }
 
     const addChip = (label) => {
@@ -1681,9 +1702,12 @@
     const h3 = document.createElement('h3');
     h3.textContent = `${arch.emoji} ${arch.name} (@${profile.username})`;
     const sub = document.createElement('p');
+    const perfsNote = (profile.perf_types && profile.perf_types.length)
+      ? ` · Ρυθμοί: ${profile.perf_types.join(', ')}`
+      : '';
     sub.textContent = sf
-      ? `${sf.elo_tier} · ACPL: ${sf.acpl} cp · Ακρίβεια: ${sf.accuracy}% (${sf.samples_analyzed} θέσεις, ${sf.confidence || 'μέτρια'} αξιοπιστία)`
-      : `${profile.games_analyzed} παρτίδες · ${profile.positions_indexed} θέσεις`;
+      ? `${sf.elo_tier} · ACPL: ${sf.acpl} cp · Ακρίβεια: ${sf.accuracy}% (${sf.samples_analyzed} θέσεις, ${sf.confidence || 'μέτρια'} αξιοπιστία)${perfsNote}`
+      : `${profile.games_analyzed} παρτίδες · ${profile.positions_indexed} θέσεις${perfsNote}`;
     const desc = document.createElement('p');
     desc.textContent = arch.summary || '';
     meta.append(h3, sub, desc);
@@ -1924,8 +1948,16 @@
         postLoginFeedback.textContent = 'Εκπαίδευση από τις επιλεγμένες παρτίδες…';
       } else {
         const maxGames = Number(document.getElementById('post-login-max-games').value || 100);
-        payload = { username, max_games: maxGames };
-        postLoginFeedback.textContent = `Λήψη έως ${maxGames} παρτίδων του @${username} & εκπαίδευση…`;
+        const perfTypes = Array.from(
+          postLoginForm.querySelectorAll('input[name="perf_types"]:checked')
+        ).map((el) => el.value);
+        if (!perfTypes.length) {
+          postLoginFeedback.textContent = 'Επίλεξε τουλάχιστον μία διάρκεια παρτίδας (π.χ. Rapid / Classical).';
+          postLoginStartBtn.disabled = false;
+          return;
+        }
+        payload = { username, max_games: maxGames, perf_types: perfTypes };
+        postLoginFeedback.textContent = `Λήψη έως ${maxGames} παρτίδων (${perfTypes.join(', ')}) του @${username} & εκπαίδευση…`;
       }
 
       try {

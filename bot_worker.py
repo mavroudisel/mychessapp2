@@ -155,10 +155,17 @@ class PersonalizedBotEngine:
         with self._profile_lock:
             return self._user_profile
 
-    def predict_profile_move(self, board: chess.Board) -> tuple[chess.Move | None, float]:
-        """Return (most_frequent_legal_move, frequency_share) from the user's Lichess games."""
-        with self._profile_lock:
-            profile = self._user_profile
+    def predict_profile_move(
+        self,
+        board: chess.Board,
+        user_profile: dict[str, Any] | None = None,
+    ) -> tuple[chess.Move | None, float]:
+        """Return (most_frequent_legal_move, frequency_share) from the given or active user profile."""
+        if user_profile is not None:
+            profile = user_profile
+        else:
+            with self._profile_lock:
+                profile = self._user_profile
         if not profile:
             return None, 0.0
         book = profile.get("opening_book") or {}
@@ -301,13 +308,17 @@ class PersonalizedBotEngine:
         board: chess.Board,
         best_eval_cp: int,
         best_sf_move: chess.Move | None,
+        user_profile: dict[str, Any] | None = None,
     ) -> tuple[chess.Move | None, str]:
         """When out of the user's opening book, select among strong Stockfish MultiPV=4
         candidates biased toward the user's measured style (aggression, captures, castling).
         Avoids erratic blunders while still feeling like the player's style!
         """
-        with self._profile_lock:
-            profile = self._user_profile
+        if user_profile is not None:
+            profile = user_profile
+        else:
+            with self._profile_lock:
+                profile = self._user_profile
         if not profile or self._engine is None:
             return best_sf_move, ("stockfish" if self.has_stockfish else "heuristic")
 
@@ -351,13 +362,22 @@ class PersonalizedBotEngine:
                 chosen = mv
         return chosen, "user_style_stockfish"
 
-    def choose_move(self, board: chess.Board) -> dict[str, Any]:
-        """Choose the bot's move: logged-in user style profile -> ONNX -> style-biased Stockfish."""
+    def choose_move(
+        self,
+        board: chess.Board,
+        user_profile: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Choose the bot's move: user style profile -> ONNX -> style-biased Stockfish."""
         legal_moves = list(board.legal_moves)
         if not legal_moves:
             raise ValueError("No legal moves available.")
 
-        profile_move, profile_conf = self.predict_profile_move(board)
+        clone_name = (
+            str(user_profile.get("username"))
+            if (user_profile and user_profile.get("username"))
+            else self.target_username
+        )
+        profile_move, profile_conf = self.predict_profile_move(board, user_profile=user_profile)
         onnx_move, onnx_conf = self.predict_onnx_move(board) if profile_move is None else (None, 0.0)
         best_eval_cp, best_sf_move = self._eval_position_cp(board)
 
@@ -370,7 +390,9 @@ class PersonalizedBotEngine:
             candidate_source = "onnx"
             candidate_conf = onnx_conf
         else:
-            styled_move, styled_source = self._pick_style_biased_sf_move(board, best_eval_cp, best_sf_move)
+            styled_move, styled_source = self._pick_style_biased_sf_move(
+                board, best_eval_cp, best_sf_move, user_profile=user_profile
+            )
             chosen = styled_move or legal_moves[0]
             return {
                 "move": chosen,
@@ -380,7 +402,7 @@ class PersonalizedBotEngine:
                 "guard_triggered": False,
                 "onnx_confidence": 0.0,
                 "eval_loss_cp": 0,
-                "clone_target": self.target_username,
+                "clone_target": clone_name,
             }
 
         after_cand = board.copy()
@@ -401,7 +423,7 @@ class PersonalizedBotEngine:
                 "rejected_source": candidate_source,
                 "onnx_confidence": round(candidate_conf, 3),
                 "eval_loss_cp": int(eval_loss_cp),
-                "clone_target": self.target_username,
+                "clone_target": clone_name,
             }
 
         return {
@@ -412,7 +434,7 @@ class PersonalizedBotEngine:
             "guard_triggered": False,
             "onnx_confidence": round(candidate_conf, 3),
             "eval_loss_cp": int(eval_loss_cp),
-            "clone_target": self.target_username,
+            "clone_target": clone_name,
         }
 
 

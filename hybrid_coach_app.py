@@ -56,6 +56,7 @@ from player_style import (
     summarize_profile,
 )
 from tactical_detector import extract_tactical_facts
+from usage_stats import get_stats_summary, log_event
 
 load_dotenv()
 
@@ -330,6 +331,62 @@ def create_app() -> Flask:
     meta_lock = threading.Lock()
     active_seeks: dict[str, requests.Response] = {}
     seek_lock = threading.Lock()
+    # Per-user isolated clone profiles so concurrent users never overwrite each other's bot
+    user_profiles_cache: dict[str, dict[str, Any]] = {}
+    profiles_cache_lock = threading.Lock()
+
+    def _current_user_key() -> tuple[str, bool]:
+        user = session.get("lichess_user") or {}
+        if user.get("username"):
+            return str(user["username"]), True
+        gid = session.get("guest_id")
+        if not gid:
+            gid = f"guest-{secrets.token_hex(3)}"
+            session["guest_id"] = gid
+        return str(gid), False
+
+    def _track(action: str, detail: str = "") -> None:
+        uid, is_auth = _current_user_key()
+        log_event(
+            user_id=uid,
+            action=action,
+            is_authenticated=is_auth,
+            user_agent=request.headers.get("User-Agent", ""),
+            detail=detail,
+        )
+
+    def _get_session_profile() -> dict[str, Any] | None:
+        user = session.get("lichess_user") or {}
+        key = str(user.get("username") or session.get("guest_profile_key") or "").strip().lower()
+        if key:
+            with profiles_cache_lock:
+                prof = user_profiles_cache.get(key)
+            if prof is not None:
+                return prof
+            loaded = load_user_profile(key)
+            if loaded:
+                with profiles_cache_lock:
+                    user_profiles_cache[key] = loaded
+                return loaded
+        return bot_engine.active_profile
+
+    def _store_session_profile(profile: dict[str, Any]) -> None:
+        user = session.get("lichess_user") or {}
+        target_key = str(user.get("username") or profile.get("username") or "").strip().lower()
+        if not user.get("username") and target_key:
+            session["guest_profile_key"] = target_key
+        if target_key:
+            with profiles_cache_lock:
+                user_profiles_cache[target_key] = profile
+        bot_engine.set_user_profile(profile)
+
+    def _is_admin_authorized(provided_key: str) -> tuple[bool, bool]:
+        admin_key = os.getenv("ADMIN_KEY", "").strip()
+        if not admin_key:
+            return False, False
+        if provided_key and secrets.compare_digest(provided_key, admin_key):
+            return True, True
+        return True, False
 
     def _lichess_headers() -> dict[str, str]:
         token = session.get("lichess_token")
@@ -467,6 +524,7 @@ def create_app() -> Flask:
     @app.route("/")
     def index() -> str:
         user = session.get("lichess_user")
+        _track("page_view")
         show_train_prompt = bool(session.pop("show_train_prompt", False))
         # Cache-bust static assets whenever files are updated locally
         try:
@@ -482,8 +540,29 @@ def create_app() -> Flask:
             user=user,
             show_train_prompt=show_train_prompt,
             asset_version=asset_version,
-            has_active_profile=bot_engine.active_profile is not None,
+            has_active_profile=_get_session_profile() is not None,
         )
+
+    @app.route("/admin")
+    def admin_dashboard() -> str:
+        provided = (request.args.get("key") or request.headers.get("X-Admin-Key") or "").strip()
+        configured, authorized = _is_admin_authorized(provided)
+        return render_template(
+            "admin.html",
+            configured=configured,
+            authorized=authorized,
+            admin_key=provided if authorized else "",
+        )
+
+    @app.route("/api/admin/stats")
+    def api_admin_stats() -> Response:
+        provided = (request.args.get("key") or request.headers.get("X-Admin-Key") or "").strip()
+        configured, authorized = _is_admin_authorized(provided)
+        if not configured:
+            return jsonify({"error": "ADMIN_KEY is not configured on the server."}), 403
+        if not authorized:
+            return jsonify({"error": "Unauthorized"}), 401
+        return jsonify(get_stats_summary())
 
     @app.route("/privacy")
     def privacy() -> str:
@@ -539,17 +618,13 @@ def create_app() -> Flask:
 
     @app.route("/api/bot/profile")
     def api_bot_profile() -> Response:
-        user = session.get("lichess_user") or {}
-        if user.get("username") and not bot_engine.active_profile:
-            cached = load_user_profile(user["username"])
-            if cached:
-                bot_engine.set_user_profile(cached)
+        active = _get_session_profile()
         return jsonify(
             {
                 "bot_username": BOT_USERNAME,
                 "onnx_loaded": bot_engine.has_onnx,
-                "target_username": bot_engine.target_username,
-                "profile": summarize_profile(bot_engine.active_profile),
+                "target_username": (active or {}).get("username") or bot_engine.target_username,
+                "profile": summarize_profile(active),
             }
         )
 
@@ -559,6 +634,11 @@ def create_app() -> Flask:
         user = session.get("lichess_user") or {}
         username = str(data.get("username") or user.get("username") or "").strip()
         merge = bool(data.get("merge", False))
+        perf_types = data.get("perf_types")
+        if isinstance(perf_types, list):
+            perf_types = [str(p).strip() for p in perf_types if str(p).strip()]
+        else:
+            perf_types = None
 
         # Mode A: Specific games (selected Recap cards, pasted/uploaded PGNs, or Lichess game IDs)
         selected_pgns = [str(p) for p in (data.get("pgns") or []) if str(p).strip()]
@@ -590,10 +670,12 @@ def create_app() -> Flask:
                     )
                 else:
                     profile.pop("_eval_samples", None)
-                if merge and bot_engine.active_profile:
-                    profile = merge_profiles(bot_engine.active_profile, profile)
+                existing = _get_session_profile()
+                if merge and existing:
+                    profile = merge_profiles(existing, profile)
                 save_user_profile({k: v for k, v in profile.items() if not k.startswith("_")})
-                bot_engine.set_user_profile(profile)
+                _store_session_profile(profile)
+                _track("train_profile", f"specific:{profile['games_analyzed']}")
                 return jsonify(
                     {
                         "ok": True,
@@ -606,7 +688,7 @@ def create_app() -> Flask:
                     }
                 )
 
-            # Mode B: Recent games from Lichess API for a username
+            # Mode B: Recent games from Lichess API for a username (filtered by perf_types!)
             if not username:
                 return (
                     jsonify(
@@ -624,9 +706,10 @@ def create_app() -> Flask:
                 username=username,
                 max_games=max_games,
                 access_token=session.get("lichess_token"),
+                perf_types=perf_types,
             )
             if profile["games_analyzed"] == 0:
-                return jsonify({"error": f"Δεν βρέθηκαν standard παρτίδες για το @{username}."}), 404
+                return jsonify({"error": f"Δεν βρέθηκαν standard παρτίδες για το @{username} στους επιλεγμένους ρυθμούς."}), 404
             if bool(data.get("run_stockfish_eval", True)) and analyzer.has_stockfish:
                 profile = evaluate_profile_with_stockfish(
                     profile,
@@ -637,7 +720,9 @@ def create_app() -> Flask:
             else:
                 profile.pop("_eval_samples", None)
             save_user_profile({k: v for k, v in profile.items() if not k.startswith("_")})
-            bot_engine.set_user_profile(profile)
+            _store_session_profile(profile)
+            perfs_lbl = ",".join(profile.get("perf_types") or [])
+            _track("train_profile", f"recent:{profile['games_analyzed']}:{perfs_lbl}")
             return jsonify(
                 {
                     "ok": True,
@@ -711,7 +796,9 @@ def create_app() -> Flask:
             if logged_in_name:
                 cached = load_user_profile(logged_in_name)
                 if cached:
-                    bot_engine.set_user_profile(cached)
+                    with profiles_cache_lock:
+                        user_profiles_cache[logged_in_name.lower()] = cached
+            _track("login", logged_in_name)
             session["show_train_prompt"] = True
             return redirect("/?auth=ok")
         except Exception as exc:
@@ -927,15 +1014,17 @@ def create_app() -> Flask:
         assigned_color = color
         if assigned_color == "random":
             assigned_color = secrets.choice(["white", "black"])
+        active_prof = _get_session_profile()
+        _track("play_bot", "local_sandbox")
         return jsonify(
             {
                 "ok": True,
                 "mode": "local_sandbox",
                 "bot_username": BOT_USERNAME,
-                "clone_style": bot_engine.target_username,
+                "clone_style": (active_prof or {}).get("username") or bot_engine.target_username,
                 "onnx_active": bot_engine.has_onnx,
-                "profile_active": bot_engine.active_profile is not None,
-                "profile_summary": summarize_profile(bot_engine.active_profile),
+                "profile_active": active_prof is not None,
+                "profile_summary": summarize_profile(active_prof),
                 "color": assigned_color,
             }
         )
@@ -1202,7 +1291,7 @@ def create_app() -> Flask:
         if board.is_game_over():
             return jsonify({"game_over": True, "result": board.result()})
 
-        choice = bot_engine.choose_move(board)
+        choice = bot_engine.choose_move(board, user_profile=_get_session_profile())
         return jsonify(
             {
                 "uci": choice["uci"],
@@ -1468,6 +1557,7 @@ def create_app() -> Flask:
             harm = len(safe_vals) / sum(1.0 / v for v in safe_vals)
             return round(max(0.0, min(100.0, (arith + harm) / 2.0)), 1)
 
+        _track("review_game", f"plies:{len(moves)}")
         return jsonify(
             {
                 "headers": dict(game.headers),

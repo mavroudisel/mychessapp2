@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Στατιστικά Χρήσης — ChessCoach AI Admin</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <style>
+    body { display: block; overflow: auto; padding: 1rem; }
+    .admin-wrap { max-inline-size: 1120px; margin-inline: auto; display: flex; flex-direction: column; gap: 1rem; }
+    .admin-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.9rem 1.1rem; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); }
+    .admin-head h1 { margin: 0; font-size: 1.2rem; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.7rem; }
+    .kpi-card { padding: 0.85rem; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); }
+    .kpi-card span { font-size: 0.76rem; color: var(--muted); font-weight: 600; display: block; }
+    .kpi-card strong { font-size: 1.65rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem; }
+    .admin-card { padding: 1rem; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); overflow-x: auto; }
+    .admin-card h2 { margin: 0 0 0.7rem; font-size: 1rem; }
+    table { inline-size: 100%; border-collapse: collapse; font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: start; padding: 0.48rem 0.55rem; border-block-end: 1px solid var(--border); white-space: nowrap; }
+    th { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }
+    .key-form { display: flex; gap: 0.5rem; }
+    .auth-pill { padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid var(--border); background: var(--surface-alt); }
+  </style>
+</head>
+<body>
+  <main class="admin-wrap">
+    <header class="admin-head">
+      <div>
+        <h1>📊 ChessCoach AI — Στατιστικά Χρήσης</h1>
+        <span class="muted-hint">Ζωντανή εικόνα συνδεδεμένων χρηστών, συσκευών και ενεργειών.</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; align-items:center;">
+        <button type="button" class="btn btn-subtle" id="btn-refresh-stats">↻ Ανανέωση</button>
+        <a href="/" class="btn btn-primary">← Σκακιέρα</a>
+      </div>
+    </header>
+
+    {% if not configured %}
+      <section class="admin-card">
+        <h2>🔒 Απαιτείται <code>ADMIN_KEY</code></h2>
+        <p>Για προστασία των χρηστών σου, όρισε ένα μυστικό κλειδί <code>ADMIN_KEY=...</code> στο <code>/opt/mychessapp/.env</code> (και κάνε <code>sudo systemctl restart chess-coach-web</code>). Μετά άνοιξε το <code>/admin?key=ΤΟ_ΚΛΕΙΔΙ_ΣΟΥ</code>.</p>
+      </section>
+    {% elif not authorized %}
+      <section class="admin-card">
+        <h2>🔑 Είσοδος Διαχειριστή</h2>
+        <form class="key-form" method="get" action="/admin">
+          <input type="text" name="key" placeholder="ADMIN_KEY" required autocomplete="off">
+          <button type="submit" class="btn btn-primary">Εμφάνιση Στατιστικών</button>
+        </form>
+      </section>
+    {% else %}
+      <section class="kpi-grid" id="kpi-grid"></section>
+      <div class="admin-grid">
+        <section class="admin-card">
+          <h2>⚡ Ενέργειες</h2>
+          <div id="actions-bars"></div>
+        </section>
+        <section class="admin-card">
+          <h2>📱 Συσκευές</h2>
+          <div id="devices-bars"></div>
+        </section>
+      </div>
+      <section class="admin-card">
+        <h2>👥 Χρήστες</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Χρήστης</th>
+              <th>Τύπος</th>
+              <th>Τελευταία είσοδος (UTC)</th>
+              <th>Logins</th>
+              <th>Reviews</th>
+              <th>Bot Games</th>
+              <th>Trainings</th>
+              <th>Σύνολο</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody"></tbody>
+        </table>
+      </section>
+      <section class="admin-card">
+        <h2>🕒 Πρόσφατη Δραστηριότητα (τελευταία 50)</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Ώρα (UTC)</th>
+              <th>Χρήστης</th>
+              <th>Ενέργεια</th>
+              <th>Συσκευή</th>
+              <th>Λεπτομέρειες</th>
+            </tr>
+          </thead>
+          <tbody id="recent-tbody"></tbody>
+        </table>
+      </section>
+      <script>
+        const ADMIN_KEY = {{ admin_key | tojson }};
+        function renderBars(container, mapObj) {
+          while (container.firstChild) container.removeChild(container.firstChild);
+          const entries = Object.entries(mapObj || {});
+          const maxVal = Math.max(1, ...entries.map(([, v]) => v));
+          if (!entries.length) {
+            container.textContent = 'Δεν υπάρχουν δεδομένα ακόμα.';
+            return;
+          }
+          for (const [label, val] of entries) {
+            const row = document.createElement('div');
+            row.className = 'metric-bar-row';
+            row.style.marginBlockEnd = '0.45rem';
+            const l = document.createElement('span');
+            l.textContent = label;
+            const tr = document.createElement('div');
+            tr.className = 'metric-track';
+            const fl = document.createElement('div');
+            fl.className = 'metric-fill';
+            fl.style.inlineSize = `${Math.max(4, (val / maxVal) * 100)}%`;
+            tr.appendChild(fl);
+            const v = document.createElement('strong');
+            v.style.textAlign = 'end';
+            v.textContent = String(val);
+            row.append(l, tr, v);
+            container.appendChild(row);
+          }
+        }
+        async function loadStats() {
+          const resp = await fetch(`/api/admin/stats?key=${encodeURIComponent(ADMIN_KEY)}`);
+          if (!resp.ok) return;
+          const data = await resp.json();
+          const t = data.totals || {};
+          const kpis = [
+            ['Ενεργοί (24ωρο)', t.active_24h],
+            ['Ενεργοί (7 ημ.)', t.active_7d],
+            ['Σύνολο Χρηστών', t.unique_users],
+            ['Lichess Logins', t.authenticated_users],
+            ['AI Reviews', t.reviews],
+            ['Bot Games', t.bot_games],
+            ['Bot Trainings', t.trainings],
+            ['Σύνολο Ενεργειών', t.total_events],
+          ];
+          const kpiGrid = document.getElementById('kpi-grid');
+          while (kpiGrid.firstChild) kpiGrid.removeChild(kpiGrid.firstChild);
+          for (const [label, val] of kpis) {
+            const c = document.createElement('div');
+            c.className = 'kpi-card';
+            const s = document.createElement('span');
+            s.textContent = label;
+            const b = document.createElement('strong');
+            b.textContent = String(val ?? 0);
+            c.append(s, b);
+            kpiGrid.appendChild(c);
+          }
+          renderBars(document.getElementById('actions-bars'), data.actions);
+          renderBars(document.getElementById('devices-bars'), data.devices);
+
+          const ut = document.getElementById('users-tbody');
+          while (ut.firstChild) ut.removeChild(ut.firstChild);
+          for (const u of data.users || []) {
+            const tr = document.createElement('tr');
+            const cells = [
+              u.user_id,
+              u.is_authenticated ? 'Lichess' : 'Guest',
+              u.last_seen,
+              u.logins,
+              u.reviews,
+              u.bot_games,
+              u.trainings,
+              u.total_actions,
+            ];
+            for (const val of cells) {
+              const td = document.createElement('td');
+              td.textContent = String(val);
+              tr.appendChild(td);
+            }
+            ut.appendChild(tr);
+          }
+
+          const rt = document.getElementById('recent-tbody');
+          while (rt.firstChild) rt.removeChild(rt.firstChild);
+          for (const ev of data.recent || []) {
+            const tr = document.createElement('tr');
+            for (const val of [ev.ts, ev.user_id, ev.action, ev.device, ev.detail || '']) {
+              const td = document.createElement('td');
+              td.textContent = String(val);
+              tr.appendChild(td);
+            }
+            rt.appendChild(tr);
+          }
+        }
+        document.getElementById('btn-refresh-stats').addEventListener('click', loadStats);
+        loadStats();
+      </script>
+    {% endif %}
+  </main>
+</body>
+</html>
