@@ -740,8 +740,8 @@ body {
 
 .chessboard {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
   inline-size: 100%;
   block-size: 100%;
 }
@@ -750,6 +750,11 @@ body {
   position: relative;
   display: grid;
   place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
   cursor: pointer;
   padding: 0;
   border: none;
@@ -1715,5 +1720,61 @@ textarea {
   .sq.selected::after {
     outline: 3px solid Highlight;
     outline-offset: -3px;
+  }
+}
+
+/* Final cascade override: guarantees exact 1:1 square board fitting PC viewport */
+@media (min-width: 961px) {
+  .stage-column {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    block-size: 100%;
+    min-block-size: 0;
+    gap: 0.32rem;
+    align-items: center;
+  }
+  .board-shell {
+    container-type: size;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    max-inline-size: none;
+    margin-inline: auto;
+  }
+  .board-shell.no-eval .eval-rail {
+    display: none;
+  }
+  .eval-rail {
+    flex: 0 0 24px;
+    inline-size: 24px;
+    block-size: min(calc(100cqi - 36px), calc(100cqb - 8px), 580px);
+  }
+  .board-frame {
+    --sq-board: min(calc(100cqi - 36px), calc(100cqb - 8px), 580px);
+    inline-size: var(--sq-board);
+    block-size: var(--sq-board);
+    aspect-ratio: 1 / 1;
+    flex: 0 0 auto;
+    border-radius: var(--radius-md);
+  }
+  .board-shell.no-eval .board-frame {
+    --sq-board: min(calc(100cqi - 8px), calc(100cqb - 8px), 580px);
+  }
+  .piece-svg {
+    inline-size: 84%;
+    block-size: 84%;
+    max-inline-size: 100%;
+    max-block-size: 100%;
+  }
+  .move-badge-sq {
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    min-inline-size: 20px;
+    block-size: 20px;
+    font-size: 0.65rem;
   }
 }
