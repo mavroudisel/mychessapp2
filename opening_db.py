@@ -71,14 +71,16 @@ def _init_db(conn: sqlite3.Connection) -> None:
 
 
 def _clean_comment(raw: str) -> str:
-    """Strip Lichess clock/eval tags like {[%clk ...]} and return crisp prose."""
+    """Strip Lichess/ChessBase tags and markup artifacts, returning crisp coaching prose."""
     if not raw:
         return ""
     import re
 
     txt = re.sub(r"\[%[^\]]*\]", "", raw)
+    txt = re.sub(r"@@(?:Start|End)Bracket@@", " ", txt)
+    txt = txt.replace("[#]", " ").replace("[!]", " ")
     txt = " ".join(txt.split()).strip()
-    return txt[:280] if len(txt) >= 12 else ""
+    return txt[:320] if len(txt) >= 12 else ""
 
 
 def build_opening_db(

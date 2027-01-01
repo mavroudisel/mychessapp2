@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 import requests
@@ -63,6 +64,8 @@ def should_narrate(facts: dict[str, Any], force: bool = False) -> bool:
 
 
 OPENING_NAMES_EL: list[tuple[str, str]] = [
+    ("najdorf", "Σικελική Νάιντορφ"),
+    ("paulsen", "Σικελική Πωλσέν"),
     ("sicilian", "Σικελική Άμυνα"),
     ("italian", "Ιταλική Παρτίδα"),
     ("caro-kann", "Άμυνα Κάρο-Καν"),
@@ -72,10 +75,15 @@ OPENING_NAMES_EL: list[tuple[str, str]] = [
     ("queen's gambit", "Γκαμπί της Βασίλισσας"),
     ("king's indian", "Ινδική Άμυνα του Βασιλιά"),
     ("nimzo-indian", "Νιμζοϊνδική Άμυνα"),
+    ("jobava london", "Σύστημα Jobava London"),
     ("london", "Σύστημα Λονδίνου"),
+    ("trompowsky", "Επίθεση Τρομπόφσκι"),
+    ("torre", "Επίθεση Τόρε"),
+    ("catalan", "Καταλανική"),
     ("scotch", "Σκωτσέζικη Παρτίδα"),
     ("scandinavian", "Σκανδιναβική Άμυνα"),
     ("petrov", "Άμυνα Πετρόφ"),
+    ("philidor", "Άμυνα Φίλιντορ"),
     ("slav", "Σλαβική Άμυνα"),
     ("english", "Αγγλικό Άνοιγμα"),
     ("reti", "Άνοιγμα Ρέτι"),
@@ -83,6 +91,188 @@ OPENING_NAMES_EL: list[tuple[str, str]] = [
     ("modern", "Μοντέρνα Άμυνα"),
     ("grunfeld", "Άμυνα Γκρούνφελντ"),
 ]
+
+_NOISE_COMMENT_PATTERNS = re.compile(
+    r"(round\s+\d+\s+results|wer bin ich|frauen-nationalmannschaft|my name is|"
+    r"all my life|est le\s+\d+[eè]me\s+joueur|olympiades|divided into\s+\d+\s+major|"
+    r"as i wrote about in the introduction|after a couple of minutes thought|"
+    r"analysed in the chapter on|1\.?\s*gm\s+[a-z]|½\s*-\s*½\s*gm|"
+    r"we are examining|model game|in this game are exemplar|"
+    r"caused headaches for thousands|not related to us,?\s*but in general)",
+    re.IGNORECASE,
+)
+
+_TRAILING_RESULT_RE = re.compile(r"\s+(?:1-0|0-1|1/2-1/2)\s+.*$")
+_MOVE_MENTION_RE = re.compile(
+    r"\b(?:O-O-O|O-O|[a-h][1-8]-[a-h][1-8]|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]\+?"
+    r"|[a-h]x[a-h][1-8]|[a-h][3-6])\b"
+)
+
+# Multilingual (EN / DE / FR) PGN commentary theme matchers -> nuanced Greek phrases
+_PGN_THEME_RULES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(space|raumvorteil|raum|espace)\b", re.I), "κερδίζει πολύτιμο χώρο στη σκακιέρα"),
+    (re.compile(r"(pressure.*cent(?:er|re)|druck.*zentrum|grab the cent(?:er|re)|engage in the cent(?:er|re)|control.*cent(?:er|re)|counterstrike|breaking? in the cent(?:er|re)|zentrum)", re.I), "ασκεί ενεργή πίεση και αντεπίθεση στο κέντρο"),
+    (re.compile(r"(läufer wird direkt befragt|entscheidung zu erzwingen|question.*bishop|force.*decision|ask.*question)", re.I), "πιέζει άμεσα τον αξιωματικό αναγκάζοντας τον αντίπαλο να πάρει θέση"),
+    (re.compile(r"(doesn'?t close.*bishop|bishop pair|läuferpaar|fianchetto|open.*diagonal|activate.*bishop)", re.I), "διατηρεί ενεργούς τους αξιωματικούς με ανοιχτές διαγωνίους"),
+    (re.compile(r"(transpos|übergehen|umstell|move[- ]order|same positions)", re.I), "αφήνει ανοιχτή τη μετάθεση σε συγγενείς θεωρητικές διατάξεις"),
+    (re.compile(r"(flexible|flexibel|doesn'?t commit|postpone)", re.I), "κρατά τη διάταξη ευέλικτη χωρίς πρόωρη δέσμευση"),
+    (re.compile(r"(most fighting|sharp|scharf|spannend|dynamic|dynamisch|double[- ]edged|ambitious)", re.I), "οδηγεί σε ιδιαίτερα μαχητικές και δυναμικές θέσεις"),
+    (re.compile(r"(pressure is building|attack|angriff|initiative|shakes.*position|decisive space)", re.I), "χτίζει επιθετική πίεση και διατηρεί την πρωτοβουλία"),
+    (re.compile(r"(prevent|verhindern|avoid|prophylac|stops? )", re.I), "λειτουργεί προληπτικά, περιορίζοντας τις ενεργές ιδέες του αντιπάλου"),
+    (re.compile(r"(safely castled|castle|rochade|king safety|könig)", re.I), "στηρίζεται στην ασφάλεια του βασιλιά για να περάσει σε ενεργή δράση"),
+    (re.compile(r"(endgame|endspiel|lucena|cannot reach the corner|simplif|exchange|trade|tausch)", re.I), "έχει ξεκάθαρη κατεύθυνση προς τεχνική απλοποίηση ή φινάλε"),
+    (re.compile(r"(critical position|kritisch|most indicated|meistgespielte|most played|time for an improvement|verbesserung)", re.I), "αποτελεί κρίσιμη καμπή για την επιλογή πλάνου και των δύο πλευρών"),
+    (re.compile(r"(inferior|premature|weakness|schwäche|overextend|isolated)", re.I), "στοχεύει στην εκμετάλλευση πρόωρης κίνησης ή δομικής αδυναμίας"),
+    (re.compile(r"(queenside|damenflügel|b-pawn|c-file|b7-b5|a2-a4)", re.I), "ενισχύει το πλάνο επέκτασης ή αντεπίθεσης στην πτέρυγα της βασίλισσας"),
+    (re.compile(r"(kingside|königsflügel|f-file|g-pawn|h-pawn)", re.I), "προετοιμάζει δράση και πίεση στην πτέρυγα του βασιλιά"),
+    (re.compile(r"(balanced|ausgeglichen|quick draw|remis|equal)", re.I), "κρατά τη θέση πρακτικά ισορροπημένη"),
+    (re.compile(r"(cent(?:er|re) is very stable|solid|solide|reliable|robust)", re.I), "εδραιώνει σταθερή και ανθεκτική δομή"),
+    (re.compile(r"(develops? a knight|develop|entwicklung|towards the cent(?:er|re)|tempo)", re.I), "συνδυάζει ορθολογική ανάπτυξη με διεκδίκηση κέντρου"),
+    (re.compile(r"(unterschiedliche strukturen|different structures|structure|struktur)", re.I), "διαμορφώνει χαρακτηριστική δομή πιονιών με ξεχωριστά πλάνα μεσοπαιχνιδιού"),
+    (re.compile(r"(counterplay|gegenspiel|revers|asymmetr)", re.I), "προσφέρει ζωντανό, ασύμμετρο αντιπαιχνίδι"),
+    (re.compile(r"(advance of the [a-h]-pawn|thrust|vorstoß)", re.I), "αυτή η δυναμική προώθηση πιονιού κλονίζει τον συντονισμό του αντιπάλου"),
+    (re.compile(r"(vast masses of theory|vast amounts of theory|memorisation|main line|hauptvariante)", re.I), "ανήκει στις απαιτητικές κύριες γραμμές όπου μετρά η ακρίβεια στη σειρά κινήσεων"),
+]
+
+
+def _stable_pick(seed: str, options: list[str]) -> str:
+    idx = sum((i + 1) * ord(ch) for i, ch in enumerate(seed)) % len(options)
+    return options[idx]
+
+
+def clean_pgn_comment(raw: str) -> str:
+    """Clean markup artifacts and discard tournament bios/results/move-dumps."""
+    if not raw:
+        return ""
+    txt = re.sub(r"\[%[^\]]*\]", "", raw)
+    txt = re.sub(r"@@(?:Start|End)Bracket@@", " ", txt)
+    txt = txt.replace("[#]", " ").replace("[!]", " ")
+    txt = _TRAILING_RESULT_RE.sub("", txt)
+    txt = " ".join(txt.split()).strip(" \"'")
+    if len(txt) < 18:
+        return ""
+    if _NOISE_COMMENT_PATTERNS.search(txt):
+        return ""
+    # Reject pure move lists (e.g. "1...h4 2.gxf6 gxf6 3.g7+")
+    tokens = txt.split()
+    move_like = sum(1 for t in tokens if re.match(r"^(?:\d+\.+)?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|1-0|0-1)", t))
+    if len(tokens) >= 4 and (move_like / len(tokens)) >= 0.65:
+        return ""
+    # Reject fragments with almost no alphabetic words
+    alpha_words = [t for t in tokens if re.search(r"[A-Za-zΑ-Ωα-ωÄÖÜäöüßéèêà]{3,}", t)]
+    if len(alpha_words) < 3:
+        return ""
+    return txt[:300]
+
+
+def _extract_named_openings_el(text: str) -> list[str]:
+    low = text.lower()
+    found: list[str] = []
+    for key, label in OPENING_NAMES_EL:
+        if key in low and label not in found:
+            found.append(label)
+        if len(found) >= 2:
+            break
+    return found
+
+
+def _extract_referenced_moves(text: str, exclude_san: str) -> list[str]:
+    seen: list[str] = []
+    ex = exclude_san.rstrip("+#!?")
+    for m in _MOVE_MENTION_RE.findall(text):
+        norm = m.rstrip("+#!?")
+        if norm == ex or norm in seen:
+            continue
+        if len(norm) < 2:
+            continue
+        seen.append(m)
+        if len(seen) >= 2:
+            break
+    return seen
+
+
+def _adapt_pgn_comment_to_greek(
+    raw_cmt: str,
+    san: str,
+    eco: str,
+    opening: str,
+    is_alternative: bool = False,
+    existing_text: str = "",
+) -> str | None:
+    """Convert a real PGN comment (EL/EN/DE/FR) into crisp, varied Greek coaching prose."""
+    cleaned = clean_pgn_comment(raw_cmt)
+    if not cleaned:
+        return None
+    if _is_mostly_greek(cleaned):
+        prefix = f"Εναλλακτικά, για την {san}: " if is_alternative else ""
+        return f"{prefix}{cleaned} (from database)"
+
+    themes: list[str] = []
+    for pattern, phrase in _PGN_THEME_RULES:
+        if pattern.search(cleaned) and phrase not in themes:
+            themes.append(phrase)
+        if len(themes) >= 2:
+            break
+
+    low_existing = existing_text.lower()
+    openings_mentioned = [
+        lbl for lbl in _extract_named_openings_el(cleaned)
+        if lbl.lower() not in low_existing
+    ]
+    ref_moves = [
+        mv for mv in _extract_referenced_moves(cleaned, san)
+        if f" {mv.lower()}" not in f" {low_existing}" and f"({mv.lower()}" not in low_existing
+    ]
+    if not themes and not openings_mentioned and not ref_moves:
+        return None
+
+    seed = f"{san}:{eco}:{cleaned[:24]}"
+    parts: list[str] = []
+
+    if is_alternative:
+        lead = _stable_pick(
+            seed,
+            [
+                f"Στις αναλυμένες παρτίδες προτείνεται συχνά η {san}, η οποία",
+                f"Μια ουσιαστική εναλλακτική είναι η {san}, καθώς",
+                f"Στη θεωρία της θέσης ξεχωρίζει η {san}, αφού",
+            ],
+        )
+    else:
+        lead = _stable_pick(
+            seed,
+            [
+                f"Η ιδέα πίσω από την {san} είναι ότι",
+                f"Με την {san} ακολουθείς ένα ξεκάθαρο πλάνο: η κίνηση",
+                f"Αναλυτικά, η {san}",
+                f"Στη συγκεκριμένη θέση η {san}",
+            ],
+        )
+
+    if themes:
+        joined_themes = f"{themes[0]} και ταυτόχρονα {themes[1]}" if len(themes) == 2 else themes[0]
+        parts.append(f"{lead} {joined_themes}.")
+    elif openings_mentioned:
+        parts.append(f"{lead} παραπέμπει σε ιδέες συγγενείς με {openings_mentioned[0]}.")
+
+    extras: list[str] = []
+    if openings_mentioned and themes:
+        extras.append(f"συγγενές πλαίσιο: {', '.join(openings_mentioned)}")
+    if ref_moves:
+        mv_txt = " και ".join(ref_moves)
+        extras.append(
+            _stable_pick(
+                seed + ":mv",
+                [
+                    f"βασικές συνέχειες/αναφορές της ανάλυσης είναι {mv_txt}",
+                    f"κινήσεις-κλειδιά που συνδέονται εδώ είναι {mv_txt}",
+                ],
+            )
+        )
+    if extras:
+        parts.append(extras[0][0].upper() + extras[0][1:] + (f" — {extras[1]}." if len(extras) > 1 else "."))
+
+    return " ".join(parts) + " (from database)"
 
 
 def _is_mostly_greek(text: str) -> bool:
@@ -178,27 +368,128 @@ OPENING_IDEAS_EL: dict[tuple[int, str, str], str] = {
         "Το Nf6 επιτίθεται αμέσως στο e4, αναγκάζοντας τα Λευκά να αποφασίσουν ανάμεσα σε υπεράσπιση "
         "(Nc3/d3) ή πιο οξεία κεντρική μάχη (d4/Ng5)."
     ),
+    (3, "white", "d4"): (
+        "Το d4 ανοίγει αμέσως το κέντρο και διεκδικεί ρευστό παιχνίδι κομματιών, προσφέροντας γρήγορη "
+        "ανάπτυξη των αξιωματικών και πίεση σε e5 ή d4."
+    ),
+    (4, "white", "Ba4"): (
+        "Στην Ισπανική Παρτίδα το Ba4 διατηρεί την πίεση στον ίππο c6 και στον έλεγχο του e5, "
+        "αφήνοντας ανοιχτές τις προοπτικές για c3–d4 και Re1."
+    ),
+    (4, "black", "Nf6"): (
+        "Το Nf6 αναπτύσσεται ενεργά και ασκεί άμεση αντιπίεση στο πιόνι e4, κρατώντας τη μάχη "
+        "στο κέντρο ανοιχτή και δυναμική."
+    ),
+    (5, "white", "O-O"): (
+        "Το μικρό ροκέ ασφαλίζει εγκαίρως τον βασιλιά και φέρνει τον πύργο στη στήλη f/e, "
+        "προετοιμάζοντας κεντρική δράση με Re1 και d4."
+    ),
 }
 
 
-def _describe_db_balance_el(played_match: dict[str, Any] | None, odb: dict[str, Any]) -> str:
-    """Turn raw database numbers into meaningful competitive insight (not dry % boilerplate)."""
-    if not played_match:
+def _describe_db_context_el(
+    played_match: dict[str, Any] | None,
+    odb: dict[str, Any],
+    eco: str,
+    opening: str,
+    move_num: int = 0,
+    existing_text: str = "",
+) -> str:
+    """Build varied, non-repetitive database insight prioritizing real PGN comments."""
+    moves = odb.get("moves") or []
+    if not moves:
         return ""
-    w = float(played_match.get("white_win_pct", 0.0))
-    d = float(played_match.get("draw_pct", 0.0))
-    b = float(played_match.get("black_win_pct", 0.0))
-    if w >= b + 12:
-        trend = "στατιστικά δίνει στα Λευκά αισθητά καλύτερες πιθανότητες νίκης"
-    elif b >= w + 12:
-        trend = "στατιστικά ευνοεί τα Μαύρα σε πρακτικές παρτίδες"
-    elif d >= 28:
-        trend = "τείνει να οδηγεί σε πολύ ισορροπημένες, στερεές θέσεις"
-    else:
-        trend = "παράγει πρακτικά αμφίρροπες και μαχητικές θέσεις"
-    alts = [m["san"] for m in odb.get("moves", []) if m["san"] != played_match["san"]][:2]
-    alt_str = f" — εναλλακτικά σχέδια στη θεωρία είναι {' και '.join(alts)}" if alts else ""
-    return f"Πρακτικά, η {played_match['san']} {trend}{alt_str} (from database)."
+
+    # 1. Prefer the real PGN comment attached to the EXACT move played
+    if played_match and played_match.get("comment"):
+        adapted = _adapt_pgn_comment_to_greek(
+            played_match["comment"],
+            played_match["san"],
+            eco,
+            opening,
+            is_alternative=False,
+            existing_text=existing_text,
+        )
+        if adapted:
+            return adapted
+
+    # 2. Otherwise, check if the top theory move has a real clean PGN comment
+    top_m = moves[0]
+    if played_match is None and top_m.get("comment"):
+        adapted_alt = _adapt_pgn_comment_to_greek(
+            top_m["comment"],
+            top_m["san"],
+            eco,
+            opening,
+            is_alternative=True,
+            existing_text=existing_text,
+        )
+        if adapted_alt:
+            return adapted_alt
+
+    # 3. Fallback when NO usable prose comment exists: rich, varied context (ECO, Elo, alternatives)
+    total_games = int(odb.get("total_games", 0))
+    if total_games < 3:
+        return ""
+
+    target = played_match or top_m
+    san_t = target["san"]
+    seed = f"{san_t}:{eco}:{total_games}"
+    # Avoid misleading single-game ECO labels on moves 1-2
+    op_lbl = _opening_label_el(eco, opening) if (move_num >= 3 and (eco or opening)) else ""
+    avg_elo = target.get("avg_elo")
+    elo_txt = f" (μέσος όρος ~{avg_elo} Elo)" if avg_elo and int(avg_elo) >= 1800 else ""
+    alts = [m["san"] for m in moves if m["san"] != san_t][:2]
+
+    if played_match is None:
+        if alts:
+            return _stable_pick(
+                seed,
+                [
+                    f"Σε παρόμοιες θέσεις ({op_lbl or 'θεωρία'}{elo_txt}) δοκιμάζονται πιο συχνά οι {san_t} και {alts[0]} (from database).",
+                    f"Αξίζει να συγκρίνεις αυτή την επιλογή με τη συνηθισμένη {san_t} ή τη {alts[0]}{elo_txt} (from database).",
+                ],
+            )
+        return f"Η {san_t} αποτελεί τη συνηθέστερη συνέχεια σε παρτίδες{elo_txt} ({op_lbl or 'κλασικό πλαίσιο'}) (from database)."
+
+    w = float(target.get("white_win_pct", 0.0))
+    d = float(target.get("draw_pct", 0.0))
+    b = float(target.get("black_win_pct", 0.0))
+    alt_phrase = f" — αν προτιμάς διαφορετικό ρυθμό, δες {' ή '.join(alts)}" if alts else ""
+
+    if d >= 34:
+        return _stable_pick(
+            seed,
+            [
+                f"Στο πλαίσιο {op_lbl or 'της θέσης'} η {san_t} οδηγεί σε σφιχτές, ισορροπημένες δομές{elo_txt}{alt_phrase} (from database).",
+                f"Η {san_t} επιλέγεται συχνά για σταθερότητα και μικρό ρίσκο{elo_txt}{alt_phrase} (from database).",
+            ],
+        )
+    if w >= b + 16:
+        ctx = f" ({op_lbl})" if op_lbl else ""
+        return _stable_pick(
+            seed,
+            [
+                f"Σε καταγεγραμμένες παρτίδες{elo_txt}, τα Λευκά πετυχαίνουν καλύτερα αποτελέσματα μετά την {san_t}{alt_phrase} (from database).",
+                f"Η {san_t} δίνει συνήθως ευκολότερο παιχνίδι στα Λευκά{ctx}{alt_phrase} (from database).",
+            ],
+        )
+    if b >= w + 16:
+        return _stable_pick(
+            seed,
+            [
+                f"Τα Μαύρα βρίσκουν καλές πρακτικές ευκαιρίες εδώ μετά την {san_t}{elo_txt}{alt_phrase} (from database).",
+                f"Ιστορικά, η {san_t} αποδίδει εξαιρετικά για την πλευρά των Μαύρων{elo_txt}{alt_phrase} (from database).",
+            ],
+        )
+    return _stable_pick(
+        seed,
+        [
+            f"Κλασική επιλογή στο {op_lbl or 'άνοιγμα'} με μοιρασμένες προοπτικές{elo_txt}{alt_phrase} (from database).",
+            f"Η {san_t} κρατάει ζωντανό το παιχνίδι και για τις δύο πλευρές{elo_txt}{alt_phrase} (from database).",
+            f"Δοκιμασμένη συνέχεια{elo_txt} που διατηρεί την ένταση της θέσης{alt_phrase} (from database).",
+        ],
+    )
 
 
 def generate_rule_based_comment(facts: dict[str, Any]) -> str:
@@ -272,10 +563,20 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
             line_hint = f" (συνεχίζοντας {' '.join(best_line[:3])})" if len(best_line) > 1 else ""
             sentences.append(f"Καλύτερο στρατηγικό πλάνο εδώ ήταν η {best_san}{line_hint}.")
 
-        if odb.get("moves") and int(odb.get("total_games", 0)) >= 5:
+        if odb.get("moves"):
             top_db = odb["moves"][0]
             if top_db["san"] != san:
-                sentences.append(f"Στις καταγεγραμμένες παρτίδες προτιμάται συχνότερα η {top_db['san']} για να διατηρείται ο έλεγχος της θέσης (from database).")
+                alt_cmt = _adapt_pgn_comment_to_greek(
+                    top_db.get("comment") or "",
+                    top_db["san"],
+                    odb.get("eco") or "",
+                    odb.get("opening") or "",
+                    is_alternative=True,
+                )
+                if alt_cmt:
+                    sentences.append(alt_cmt)
+                elif int(odb.get("total_games", 0)) >= 5:
+                    sentences.append(f"Στη βάση των καταγεγραμμένων παρτίδων προτιμάται συχνότερα η {top_db['san']} (from database).")
 
         return " ".join(sentences)
 
@@ -307,17 +608,19 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
     if best_line and len(best_line) >= 2 and not opening_idea:
         sentences.append(f"Η συνέχεια {' '.join(best_line[:4])} δείχνει το πιο συνεπές πλάνο για τις επόμενες κινήσεις.")
 
-    # Integrate PGN database clearly marked with (from database)
+    # Integrate real PGN database commentary clearly marked with (from database)
     if odb.get("moves"):
-        top_m = odb["moves"][0]
-        raw_cmt = (top_m.get("comment") or "").strip()
-        if raw_cmt and _is_mostly_greek(raw_cmt):
-            sentences.append(f"{raw_cmt} (from database)")
-        elif int(odb.get("total_games", 0)) >= 5:
-            played_match = next((m for m in odb["moves"] if m["san"] == san), None)
-            insight = _describe_db_balance_el(played_match, odb)
-            if insight:
-                sentences.append(insight)
+        played_match = next((m for m in odb["moves"] if m["san"] == san), None)
+        db_insight = _describe_db_context_el(
+            played_match=played_match,
+            odb=odb,
+            eco=odb.get("eco") or "",
+            opening=odb.get("opening") or "",
+            move_num=move_num,
+            existing_text=" ".join(sentences),
+        )
+        if db_insight:
+            sentences.append(db_insight)
 
     return " ".join(sentences)
 
@@ -328,6 +631,22 @@ def _extract_usage(data: dict[str, Any]) -> dict[str, int]:
     output_t = int(meta.get("candidatesTokenCount", 0) or 0)
     total_t = int(meta.get("totalTokenCount", prompt_t + output_t) or 0)
     return {"prompt_tokens": prompt_t, "output_tokens": output_t, "total_tokens": total_t}
+
+
+def _sanitize_facts_for_llm(facts: dict[str, Any]) -> dict[str, Any]:
+    """Strip noisy PGN bios/round results/markup before sending opening_db notes to Gemini."""
+    odb = facts.get("opening_db")
+    if not odb or not odb.get("moves"):
+        return facts
+    sanitized_moves = []
+    for m in odb["moves"]:
+        mc = dict(m)
+        if mc.get("comment"):
+            mc["comment"] = clean_pgn_comment(mc["comment"])
+        sanitized_moves.append(mc)
+    sanitized_facts = dict(facts)
+    sanitized_facts["opening_db"] = {**odb, "moves": sanitized_moves}
+    return sanitized_facts
 
 
 def generate_coach_comment(
@@ -364,10 +683,11 @@ def generate_coach_comment(
         }
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{resolved_model}:generateContent"
+    clean_facts = _sanitize_facts_for_llm(facts)
     prompt = (
         "Εξήγησε την παρακάτω σκακιστική κίνηση σε 1-2 σύντομες προτάσεις στα ελληνικά, "
         "βασιζόμενος αποκλειστικά στα facts:\n"
-        f"{json.dumps(facts, ensure_ascii=False)}"
+        f"{json.dumps(clean_facts, ensure_ascii=False)}"
     )
     payload = {
         "system_instruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
