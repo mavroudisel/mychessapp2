@@ -500,6 +500,26 @@ def create_app() -> Flask:
         else:
             date_str = "Πρόσφατα"
         opponent = black_name if white_name.lower() == viewer_username.lower() else white_name
+        pgn_text = (item.get("pgn") or "").strip()
+        moves_san = (item.get("moves") or "").strip()
+        # Fallback: if Lichess omitted/truncated `pgn`, reconstruct a clean PGN from `moves`
+        if moves_san:
+            pgn_meta = _extract_pgn_visual_meta(pgn_text)
+            raw_move_count = len(moves_san.split())
+            if pgn_meta.get("total_plies", 0) < raw_move_count:
+                headers = [
+                    f'[White "{white_name}"]',
+                    f'[Black "{black_name}"]',
+                    f'[Opening "{opening}"]',
+                ]
+                rebuilt: list[str] = []
+                tokens = moves_san.split()
+                for i in range(0, len(tokens), 2):
+                    num = i // 2 + 1
+                    w_mv = tokens[i]
+                    b_mv = tokens[i + 1] if i + 1 < len(tokens) else ""
+                    rebuilt.append(f"{num}. {w_mv} {b_mv}".strip())
+                pgn_text = "\n".join(headers) + "\n\n" + " ".join(rebuilt)
         return {
             "id": item.get("id", ""),
             "title": f"{white_name} vs {black_name}",
@@ -515,7 +535,8 @@ def create_app() -> Flask:
             "winner": item.get("winner"),
             "opening": opening,
             "date": date_str,
-            "pgn": item.get("pgn", ""),
+            "pgn": pgn_text,
+            "moves": moves_san,
             "source": "lichess",
         }
 
@@ -972,8 +993,21 @@ def create_app() -> Flask:
         if color not in ("white", "black", "random"):
             color = "white"
 
-        # If authenticated on Lichess, challenge BOT_USERNAME in casual mode
-        if session.get("lichess_token"):
+        # Automatically cancel any pending Lichess random seek when switching to Bot mode
+        token = session.get("lichess_token", "")
+        if token:
+            user_id = str((session.get("lichess_user") or {}).get("id") or token[:12])
+            with seek_lock:
+                old_resp = active_seeks.pop(user_id, None)
+                if old_resp is not None:
+                    try:
+                        old_resp.close()
+                    except Exception:
+                        pass
+
+        # Only challenge external Lichess @BOT_USERNAME if explicitly requested AND bot worker is configured
+        want_external = data.get("mode") == "lichess_bot" and bool(os.getenv("LICHESS_BOT_TOKEN", "").strip())
+        if want_external and token:
             payload = {
                 "rated": "false",
                 "clock.limit": str(int(data.get("time", 10)) * 60),
@@ -1326,6 +1360,7 @@ def create_app() -> Flask:
                 params={
                     "max": max_games,
                     "pgnInJson": "true",
+                    "moves": "true",
                     "opening": "true",
                     "perfType": "ultraBullet,bullet,blitz,rapid,classical",
                 },
@@ -1436,22 +1471,62 @@ def create_app() -> Flask:
     def api_review_game() -> Response:
         data = request.get_json(silent=True) or {}
         pgn_text = str(data.get("pgn", "")).strip()
+        moves_san = str(data.get("moves", "")).strip()
+        game_id = str(data.get("game_id", "")).strip()
         use_llm = bool(data.get("use_llm", False))
-        max_plies = min(140, int(data.get("max_plies", 80)))
+        # Review the ENTIRE game (up to 300 plies / 150 full moves!)
+        max_plies = min(300, int(data.get("max_plies", 300)))
 
-        if not pgn_text:
-            return jsonify({"error": "Δεν δόθηκε PGN για ανάλυση."}), 400
+        # Helper to parse PGN robustly (handles Lichess headers/comments/empty PGN)
+        def _parse_moves(raw_pgn: str, raw_san: str) -> tuple[chess.pgn.Game | None, list[chess.Move]]:
+            parsed_game = chess.pgn.read_game(io.StringIO(raw_pgn.lstrip())) if raw_pgn else None
+            parsed_moves = list(parsed_game.mainline_moves()) if parsed_game else []
+            if raw_san:
+                san_tokens = raw_san.split()
+                if len(san_tokens) > len(parsed_moves):
+                    b_tmp = chess.Board()
+                    g_tmp = chess.pgn.Game()
+                    node: chess.pgn.GameNode = g_tmp
+                    san_moves: list[chess.Move] = []
+                    for tok in san_tokens:
+                        try:
+                            mv = b_tmp.parse_san(tok)
+                            san_moves.append(mv)
+                            b_tmp.push(mv)
+                            node = node.add_variation(mv)
+                        except ValueError:
+                            break
+                    if len(san_moves) > len(parsed_moves):
+                        return g_tmp, san_moves
+            return parsed_game, parsed_moves
 
-        game = chess.pgn.read_game(io.StringIO(pgn_text))
-        if game is None:
-            return jsonify({"error": "Αδυναμία ανάγνωσης PGN."}), 400
+        game, all_moves = _parse_moves(pgn_text, moves_san)
+
+        # If a real Lichess game still looks truncated (<= 2 plies), re-fetch authoritative PGN
+        if len(all_moves) <= 2 and game_id and not game_id.startswith("demo-"):
+            try:
+                fetched_pgns = fetch_specific_game_pgns([game_id], access_token=session.get("lichess_token"))
+                if fetched_pgns:
+                    g2, m2 = _parse_moves(fetched_pgns[0], "")
+                    if len(m2) > len(all_moves):
+                        game, all_moves = g2, m2
+            except Exception:
+                pass
+
+        if game is None or not all_moves:
+            return jsonify({"error": "Αδυναμία ανάγνωσης PGN ή η παρτίδα δεν περιέχει κινήσεις."}), 400
 
         board = game.board()
-        moves = list(game.mainline_moves())[:max_plies]
-        if not moves:
-            return jsonify({"error": "Η παρτίδα δεν περιέχει κινήσεις."}), 400
-
-        review_time = 0.12 if analyzer.has_stockfish else 0.0
+        moves = all_moves[:max_plies]
+        # Adaptive Stockfish time per position so even 100+ move endgames finish smoothly
+        if not analyzer.has_stockfish:
+            review_time = 0.0
+        elif len(moves) > 120:
+            review_time = 0.045
+        elif len(moves) > 70:
+            review_time = 0.075
+        else:
+            review_time = 0.11
         prev_eval = analyzer.analyze(board, time_limit=review_time)
 
         steps: list[dict[str, Any]] = [

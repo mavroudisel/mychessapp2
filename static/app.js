@@ -268,8 +268,10 @@
     playSound('move');
   }
 
-  // Smooth piece-sliding animation via Web Animations API (respects prefers-reduced-motion)
+  // Smooth tactile piece-lift & slide animation via Web Animations API (respects prefers-reduced-motion)
   const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const boardFrameEl = document.querySelector('.board-frame');
+
   function animatePieceMove(fromSq, toSq, pieceSymbol) {
     if (!fromSq || !toSq || !pieceSymbol || prefersReducedMotion()) return;
     const fromBtn = boardEl.querySelector(`[data-square="${fromSq}"]`);
@@ -285,16 +287,70 @@
     if (targetSvg && typeof targetSvg.animate === 'function') {
       targetSvg.animate(
         [
-          { transform: `translate(${dx}px, ${dy}px) scale(1.06)` },
-          { transform: 'translate(0px, 0px) scale(1)' },
+          { transform: `translate(${dx}px, ${dy}px) scale(1.16)`, filter: 'drop-shadow(0 12px 10px rgba(0,0,0,0.45))' },
+          { transform: `translate(${dx * 0.25}px, ${dy * 0.25 - 6}px) scale(1.08)`, offset: 0.68 },
+          { transform: 'translate(0px, 0px) scale(1)', filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.28))' },
         ],
-        { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
       );
     }
   }
 
-  // Mini SVG chessboard thumbnail generator for Recap Feed cards
-  function createMiniBoardSvg(fen, lastMoveUci) {
+  function triggerSquareRipple(sq, variant) {
+    if (!sq || prefersReducedMotion()) return;
+    const btn = boardEl.querySelector(`[data-square="${sq}"]`);
+    if (!btn) return;
+    const rip = document.createElement('span');
+    rip.className = `fx-ripple ripple-${variant}`;
+    btn.appendChild(rip);
+    setTimeout(() => rip.remove(), 520);
+  }
+
+  function triggerBlunderShake() {
+    if (!boardFrameEl || prefersReducedMotion()) return;
+    boardFrameEl.classList.remove('fx-blunder-shake');
+    void boardFrameEl.offsetWidth;
+    boardFrameEl.classList.add('fx-blunder-shake');
+    setTimeout(() => boardFrameEl.classList.remove('fx-blunder-shake'), 320);
+  }
+
+  function triggerVictoryConfetti() {
+    if (!boardFrameEl || prefersReducedMotion()) return;
+    const colors = ['#1ee3a0', '#4ade80', '#facc15', '#38bdf8', '#f472b6', '#ffffff'];
+    for (let i = 0; i < 22; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'fx-confetti-dot';
+      dot.style.background = colors[i % colors.length];
+      dot.style.insetInlineStart = '50%';
+      dot.style.insetBlockStart = '46%';
+      boardFrameEl.appendChild(dot);
+      const angle = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.25;
+      const dist = 90 + Math.random() * 140;
+      const tx = Math.cos(angle) * dist;
+      const ty = Math.sin(angle) * dist - 40;
+      dot.animate(
+        [
+          { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${tx.toFixed(0)}px), calc(-50% + ${ty.toFixed(0)}px)) scale(0.4) rotate(${240 + i * 18}deg)`, opacity: 0 },
+        ],
+        { duration: 850 + Math.random() * 250, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+      );
+      setTimeout(() => dot.remove(), 1150);
+    }
+  }
+
+  function pulseCoachCard() {
+    if (prefersReducedMotion()) return;
+    for (const el of [document.getElementById('coach-card'), mobileCoachStrip]) {
+      if (!el) continue;
+      el.classList.remove('fx-slide-in');
+      void el.offsetWidth;
+      el.classList.add('fx-slide-in');
+    }
+  }
+
+  // Mini SVG chessboard thumbnail generator for Recap Feed cards (respects viewer's color!)
+  function createMiniBoardSvg(fen, lastMoveUci, orientation = 'white') {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 160 160');
@@ -308,8 +364,10 @@
 
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
-        const sq = `${FILES[c]}${8 - r}`;
-        const isLight = (c + (8 - r)) % 2 === 1;
+        const fileIdx = orientation === 'black' ? 7 - c : c;
+        const rankNum = orientation === 'black' ? r + 1 : 8 - r;
+        const sq = `${FILES[fileIdx]}${rankNum}`;
+        const isLight = (fileIdx + rankNum) % 2 === 1;
         const rect = document.createElementNS(ns, 'rect');
         rect.setAttribute('x', String(c * 20));
         rect.setAttribute('y', String(r * 20));
@@ -602,6 +660,28 @@
     if (anim && anim.from && anim.to) {
       const movedPiece = board[anim.to];
       animatePieceMove(anim.from, anim.to, movedPiece);
+      if (badgeFacts) {
+        if (badgeFacts.is_checkmate) {
+          triggerVictoryConfetti();
+        } else if (badgeFacts.classification === 'blunder') {
+          triggerSquareRipple(anim.to, 'blunder');
+          triggerBlunderShake();
+        } else if (badgeFacts.classification === 'brilliant') {
+          triggerSquareRipple(anim.to, 'brilliant');
+        } else if (badgeFacts.classification === 'best') {
+          triggerSquareRipple(anim.to, 'best');
+        } else if (badgeFacts.captured_piece) {
+          triggerSquareRipple(anim.to, 'capture');
+        }
+      }
+    }
+
+    if (boardFrameEl) {
+      boardFrameEl.classList.toggle('fx-check-glow', Boolean(state.inCheck));
+      boardFrameEl.classList.toggle(
+        'fx-brilliant-glow',
+        Boolean(badgeFacts && badgeFacts.classification === 'brilliant' && !state.inCheck)
+      );
     }
   }
 
@@ -690,6 +770,7 @@
       mobSanTitle.textContent = moveSanTitle.textContent;
       mobCoachText.textContent = coachCommentEl.textContent;
     }
+    pulseCoachCard();
 
     const addChip = (label) => {
       const chip = document.createElement('span');
@@ -1120,17 +1201,38 @@
     }
   }
 
-  // --- Play vs AI Coach Bot ---
-  document.getElementById('btn-play-bot').addEventListener('click', async () => {
-    switchTab('coach');
+  // Helper: cleanly disconnect all live Lichess SSE streams (without logging out the user!)
+  function disconnectLiveLichessStreams() {
+    let hadLive = false;
     if (state.eventSource) {
       state.eventSource.close();
       state.eventSource = null;
+      hadLive = true;
     }
+    if (state.globalEventSource) {
+      state.globalEventSource.close();
+      state.globalEventSource = null;
+    }
+    state.liveGameId = null;
+    state.liveOpponent = null;
+    state.liveRated = false;
+    state.liveMovesStr = '';
+    state.liveLastPgn = '';
+    state.liveInitialFen = 'startpos';
+    if (topClockEl) topClockEl.textContent = '—';
+    if (bottomClockEl) bottomClockEl.textContent = '—';
+    btnResign.classList.add('hidden');
+    return hadLive;
+  }
+
+  // --- Play vs AI Coach Bot (auto-disconnects live Lichess streams & plays your local clone immediately!) ---
+  document.getElementById('btn-play-bot').addEventListener('click', async () => {
+    switchTab('coach');
+    const wasLive = disconnectLiveLichessStreams();
     const resp = await fetch('/api/play-bot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ color: 'white', time: 10, increment: 5 }),
+      body: JSON.stringify({ color: 'white', time: 10, increment: 5, mode: 'local_sandbox' }),
     });
     const data = await resp.json();
     if (!resp.ok || !data.ok) {
@@ -1184,7 +1286,11 @@
     renderMovesList();
     renderEvalChart();
     renderCoachPanel(state.steps[0]);
-    showToast(`Ξεκίνησε casual παρτίδα vs @${BOT_USERNAME}!`);
+    showToast(
+      wasLive
+        ? `Αποσυνδέθηκε το live Lichess stream — ξεκίνησε παρτίδα vs @${BOT_USERNAME}!`
+        : `Ξεκίνησε casual παρτίδα vs @${BOT_USERNAME}!`
+    );
   });
 
   // --- Lichess Live SSE Stream (Board + Clocks + Legal Moves + Fair Play) ---
@@ -1361,6 +1467,16 @@
     btnResign.classList.add('hidden');
   });
 
+  // Reconnect Lichess live stream when user opens Pairing dialog
+  const openPairingBtn = document.getElementById('btn-open-pairing');
+  if (openPairingBtn) {
+    openPairingBtn.addEventListener('click', () => {
+      if (body.dataset.authenticated === '1' && !state.globalEventSource) {
+        attachLichessLiveDiscovery();
+      }
+    });
+  }
+
   // --- Pairing Dialog Forms ---
   const pairingFeedback = document.getElementById('pairing-feedback');
   document.getElementById('form-seek').addEventListener('submit', async (e) => {
@@ -1422,7 +1538,13 @@
     const resp = await fetch('/api/review-game', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pgn, use_llm: useLlm }),
+      body: JSON.stringify({
+        pgn,
+        moves: meta.moves || '',
+        game_id: meta.id || '',
+        use_llm: useLlm,
+        max_plies: 300,
+      }),
     });
     const data = await resp.json();
     if (!resp.ok) {
@@ -1434,10 +1556,35 @@
     state.steps = data.steps || [];
     state.currentPly = 0;
     const h = data.headers || {};
-    topPlayerName.textContent = meta.black || h.Black || 'Black';
-    topPlayerRating.textContent = meta.blackRating ? String(meta.blackRating) : 'Black';
-    bottomPlayerName.textContent = meta.white || h.White || 'White';
-    bottomPlayerRating.textContent = meta.whiteRating ? String(meta.whiteRating) : 'White';
+    const whiteName = meta.white || h.White || 'White';
+    const blackName = meta.black || h.Black || 'Black';
+    const whiteRating = meta.whiteRating ? String(meta.whiteRating) : (h.WhiteElo || 'White');
+    const blackRating = meta.blackRating ? String(meta.blackRating) : (h.BlackElo || 'Black');
+    const viewer = (
+      body.dataset.username ||
+      document.getElementById('recap-username-input')?.value.trim() ||
+      ''
+    ).toLowerCase();
+    const viewerIsBlack = Boolean(viewer) && blackName.toLowerCase() === viewer;
+    state.orientation = viewerIsBlack ? 'black' : 'white';
+
+    const topDot = document.querySelector('#player-top .player-dot');
+    const bottomDot = document.querySelector('#player-bottom .player-dot');
+    if (viewerIsBlack) {
+      topPlayerName.textContent = whiteName;
+      topPlayerRating.textContent = whiteRating;
+      bottomPlayerName.textContent = blackName;
+      bottomPlayerRating.textContent = blackRating;
+      if (topDot) topDot.className = 'player-dot white';
+      if (bottomDot) bottomDot.className = 'player-dot black';
+    } else {
+      topPlayerName.textContent = blackName;
+      topPlayerRating.textContent = blackRating;
+      bottomPlayerName.textContent = whiteName;
+      bottomPlayerRating.textContent = whiteRating;
+      if (topDot) topDot.className = 'player-dot black';
+      if (bottomDot) bottomDot.className = 'player-dot white';
+    }
 
     if (data.summary) {
       summaryStripEl.classList.remove('hidden');
@@ -1537,13 +1684,16 @@
         ? `Πρόσφατες παρτίδες από Lichess για @${data.username} (τίκαρε όσες θέλεις για εκπαίδευση bot)`
         : 'Ενδεικτικές παρτίδες Demo (τίκαρε όσες θέλεις για εκπαίδευση bot ή βάλε Lichess username).';
 
-    for (const g of data.games || []) {
+    for (const [idx, g] of (data.games || []).entries()) {
       const card = document.createElement('article');
+      card.style.animationDelay = `${Math.min(idx * 45, 320)}ms`;
       const gKey = g.id || `${g.white}-${g.black}-${g.date}`;
       card.className = `recap-card${selectedRecapGames.has(gKey) ? ' is-selected' : ''}`;
 
-      // Left: graphical mini chessboard thumbnail of final position
-      const thumb = createMiniBoardSvg(g.final_fen, g.last_move_uci);
+      // Left: graphical mini chessboard thumbnail of final position (oriented to viewer's color)
+      const recapViewer = (data.username || body.dataset.username || '').toLowerCase();
+      const thumbOrientation = (recapViewer && (g.black || '').toLowerCase() === recapViewer) ? 'black' : 'white';
+      const thumb = createMiniBoardSvg(g.final_fen, g.last_move_uci, thumbOrientation);
       card.appendChild(thumb);
 
       // Right: visual matchup & metadata
