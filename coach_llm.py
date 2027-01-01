@@ -54,11 +54,58 @@ def should_narrate(facts: dict[str, Any], force: bool = False) -> bool:
     strategic = facts.get("strategic") or {}
     if strategic.get("notes_el"):
         return True
+    odb = facts.get("opening_db") or {}
+    if odb.get("moves") and int(odb.get("total_games", 0)) >= 5:
+        return True
     return abs(int(facts.get("eval_diff_cp", 0))) >= QUIET_EVAL_THRESHOLD_CP
 
 
+OPENING_NAMES_EL: list[tuple[str, str]] = [
+    ("sicilian", "Σικελική Άμυνα"),
+    ("italian", "Ιταλική Παρτίδα"),
+    ("caro-kann", "Άμυνα Κάρο-Καν"),
+    ("french", "Γαλλική Άμυνα"),
+    ("ruy lopez", "Ισπανική Παρτίδα (Ruy Lopez)"),
+    ("spanish", "Ισπανική Παρτίδα"),
+    ("queen's gambit", "Γκαμπί της Βασίλισσας"),
+    ("king's indian", "Ινδική Άμυνα του Βασιλιά"),
+    ("nimzo-indian", "Νιμζοϊνδική Άμυνα"),
+    ("london", "Σύστημα Λονδίνου"),
+    ("scotch", "Σκωτσέζικη Παρτίδα"),
+    ("scandinavian", "Σκανδιναβική Άμυνα"),
+    ("petrov", "Άμυνα Πετρόφ"),
+    ("slav", "Σλαβική Άμυνα"),
+    ("english", "Αγγλικό Άνοιγμα"),
+    ("reti", "Άνοιγμα Ρέτι"),
+    ("pirc", "Άμυνα Πιρτς"),
+    ("modern", "Μοντέρνα Άμυνα"),
+    ("grunfeld", "Άμυνα Γκρούνφελντ"),
+]
+
+
+def _is_mostly_greek(text: str) -> bool:
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return False
+    greek = sum(1 for ch in letters if ("\u0370" <= ch <= "\u03ff") or ("\u1f00" <= ch <= "\u1fff"))
+    return (greek / len(letters)) >= 0.45
+
+
+def _opening_label_el(eco: str, opening: str) -> str:
+    low = (opening or "").lower()
+    for key, greek_name in OPENING_NAMES_EL:
+        if key in low:
+            return f"{greek_name} ({eco})" if eco else greek_name
+    if eco:
+        return f"θεωρία {eco}"
+    return "κλασική θεωρία"
+
+
 def generate_rule_based_comment(facts: dict[str, Any]) -> str:
-    """Produce a clear, accurate Greek coaching explanation directly from verified facts."""
+    """Produce a smooth, cohesive Greek coaching paragraph directly from verified facts.
+
+    Never leaks raw foreign-language (English/German) PGN annotations into Greek output.
+    """
     san = facts.get("san", "")
     cls = facts.get("classification", "good")
     diff = int(facts.get("eval_diff_cp", 0))
@@ -74,33 +121,37 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
     strategic = facts.get("strategic") or {}
     strat_notes = strategic.get("notes_el") or []
     phase_el = strategic.get("phase_el") or ""
+    odb = facts.get("opening_db") or {}
 
     if facts.get("is_checkmate"):
-        return f"Ματ με την κίνηση {san}! Άψογη εκτέλεση και τερματισμός της παρτίδας."
+        return f"Ματ με την κίνηση {san}! Άψογη εκτέλεση που σφραγίζει οριστικά τη νίκη."
     if facts.get("is_stalemate"):
-        return f"Η {san} οδηγεί σε πατ (ισοπαλία) — αξιολόγησε αν σε συμφέρει να αποφύγεις την απλοποίηση."
+        return f"Η {san} οδηγεί σε πατ και ισοπαλία, οπότε αξίζει να δεις αν υπήρχε τρόπος να αποφύγεις την απλοποίηση."
 
     if mate_after is not None and mate_after < 0:
         moves_to_mate = abs(mate_after)
-        tip = f" Προτιμότερη αμυντική προσπάθεια ήταν η {best_san}." if best_san and best_san != san else ""
-        return f"Κρίσιμο λάθος! Με την {san} δέχεσαι αναγκαστικό ματ σε {moves_to_mate} κινήσεις.{tip}"
+        tip = f" Η πιο ανθεκτική άμυνα θα ήταν η {best_san}." if best_san and best_san != san else ""
+        return f"Κρίσιμη αστοχία, καθώς μετά την {san} ο αντίπαλος έχει αναγκαστικό ματ σε {moves_to_mate} κινήσεις.{tip}"
 
     if mate_before is not None and mate_before > 0 and (mate_after is None or mate_after < 0):
-        tip = f" Η {best_san} οδηγούσε σε αναγκαστικό ματ." if best_san else ""
-        return f"Με την {san} χάθηκε ένα νικηφόρο αναγκαστικό ματ.{tip}"
+        tip = f" Με την {best_san} υπήρχε νικηφόρο αναγκαστικό ματ." if best_san else ""
+        return f"Με την {san} χάθηκε μια μεγάλη ευκαιρία για αναγκαστικό ματ.{tip}"
 
-    parts: list[str] = []
+    sentences: list[str] = []
 
     if cls in ("blunder", "mistake", "inaccuracy"):
-        severity = {
-            "blunder": f"Χοντρό λάθος με την {san} ({_format_cp(diff)}).",
-            "mistake": f"Αστοχία με την {san} ({_format_cp(diff)}).",
-            "inaccuracy": f"Μικρή ανακρίβεια με την {san} ({_format_cp(diff)}).",
+        lead = {
+            "blunder": f"Η {san} αποτελεί σοβαρό λάθος ({_format_cp(diff)} στην αξιολόγηση)",
+            "mistake": f"Η {san} είναι μια αστοχία ({_format_cp(diff)})",
+            "inaccuracy": f"Η {san} είναι μια μικρή ανακρίβεια ({_format_cp(diff)})",
         }[cls]
-        parts.append(severity)
-
         if strat_notes:
-            parts.append(f"Στόχος: {strat_notes[0]}")
+            # Smoothly blend intention with drawback
+            first_idea = strat_notes[0].rstrip(".")
+            first_idea = first_idea[0].lower() + first_idea[1:] if len(first_idea) > 1 else first_idea.lower()
+            sentences.append(f"{lead}: παρότι {first_idea}, τακτικά αφήνει περιθώριο αντίδρασης στον αντίπαλο.")
+        else:
+            sentences.append(f"{lead}.")
 
         if hanging:
             top = hanging[0]
@@ -108,60 +159,74 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
             if top["piece"] in ("Q", "q"):
                 verb = "μένει απροστάτευτη"
             if top.get("undefended"):
-                parts.append(f"Τακτικά, ο/η {top['piece_name_el']} στο {top['square']} {verb}.")
+                sentences.append(f"Συγκεκριμένα, ο/η {top['piece_name_el']} στο {top['square']} {verb} και γίνεται εύκολος στόχος.")
             else:
-                parts.append(f"Τακτικά, ο/η {top['piece_name_el']} στο {top['square']} δέχεται επίθεση από χαμηλότερης αξίας κομμάτι.")
+                sentences.append(f"Ο/Η {top['piece_name_el']} στο {top['square']} δέχεται επίθεση από κομμάτι χαμηλότερης αξίας.")
         elif lost_castling:
             side_el = "μικρού" if "kingside" in lost_castling else "μεγάλου"
-            parts.append(f"Χάνεις το δικαίωμα {side_el} ροκέ, αφήνοντας τον βασιλιά εκτεθειμένο στο κέντρο.")
+            sentences.append(f"Επιπλέον, χάνεις το δικαίωμα {side_el} ροκέ, κρατώντας τον βασιλιά εκτεθειμένο.")
         elif swing <= -2 and refutation:
-            parts.append(f"Ο αντίπαλος τιμωρεί με {' '.join(refutation[:3])}, κερδίζοντας καθαρό υλικό.")
+            sentences.append(f"Ο αντίπαλος μπορεί να το εκμεταλλευτεί με {' '.join(refutation[:3])}, κερδίζοντας καθαρό υλικό.")
         elif refutation:
-            parts.append(f"Κύρια απάντηση του αντιπάλου: {' '.join(refutation[:3])}.")
+            sentences.append(f"Η πιο δυνατή απάντηση του αντιπάλου είναι η {' '.join(refutation[:3])}.")
 
         if best_san and best_san != san:
-            line_hint = f" ({' '.join(best_line[:3])})" if len(best_line) > 1 else ""
-            parts.append(f"Καλύτερο στρατηγικό πλάνο ήταν η {best_san}{line_hint}.")
+            line_hint = f" (συνεχίζοντας {' '.join(best_line[:3])})" if len(best_line) > 1 else ""
+            sentences.append(f"Καλύτερο στρατηγικό πλάνο εδώ ήταν η {best_san}{line_hint}.")
 
-        return " ".join(parts[:4])
+        return " ".join(sentences)
 
-    # Positive / Strategic moves
+    # Positive / Strategic moves — ONE smooth cohesive paragraph
     if double_targets and diff >= -30:
         targets_str = " και ".join(double_targets[:2])
-        parts.append(f"Εξαιρετική τακτική! Η {san} δημιουργεί διπλή απειλή σε {targets_str}.")
+        sentences.append(f"Η {san} είναι μια εξαιρετική τακτική κίνηση που δημιουργεί διπλή απειλή σε {targets_str}.")
     elif cls == "best" and best_san:
-        phase_prefix = f" ({phase_el})" if phase_el else ""
-        parts.append(f"Η {san} είναι η κορυφαία επιλογή του Stockfish{phase_prefix}.")
+        phase_txt = f" σε αυτή τη φάση ({phase_el.lower()})" if phase_el else ""
+        sentences.append(f"Η {san} είναι η κορυφαία επιλογή του Stockfish{phase_txt}.")
     elif diff > 25:
-        parts.append(f"Πολύ δυνατή κίνηση η {san} ({_format_cp(diff)} στην αξιολόγηση), παίρνοντας καθαρή πρωτοβουλία.")
+        sentences.append(f"Πολύ δυνατή επιλογή η {san}, η οποία βελτιώνει τη θέση σου κατά {_format_cp(diff)} και σου δίνει την πρωτοβουλία.")
     elif facts.get("gives_check"):
-        parts.append(f"Δυναμικό σαχ με την {san} που κρατάει τον αντίπαλο υπό πίεση.")
+        sentences.append(f"Δυναμικό σαχ με την {san} που περιορίζει τις επιλογές του αντιπάλου.")
     elif facts.get("captured_piece_el"):
-        parts.append(f"Καλή ανταλλαγή/σύλληψη ({facts['captured_piece_el']}) με την {san}.")
+        sentences.append(f"Εύστοχη σύλληψη ({facts['captured_piece_el']}) με την {san} που κρατάει τον έλεγχο της θέσης.")
     elif facts.get("is_promotion"):
-        parts.append(f"Προαγωγή πιονιού με την {san} — καθοριστικό υλικό πλεονέκτημα!")
+        sentences.append(f"Η προαγωγή πιονιού με την {san} σφραγίζει αποφασιστικό υλικό πλεονέκτημα.")
     else:
-        parts.append(f"Σταθερή κίνηση η {san} ({_format_cp(diff)}).")
+        sentences.append(f"Η {san} είναι μια σταθερή και υγιής κίνηση ({_format_cp(diff)}).")
 
     if strat_notes:
-        parts.append(" ".join(strat_notes[:2]))
-    elif best_line and len(best_line) >= 2 and best_san == san:
-        parts.append(f"Η συνέχεια {' '.join(best_line[:3])} διατηρεί την πίεση.")
+        sentences.append(" ".join(strat_notes[:2]))
 
-    # Enrich with real compiled PGN Opening Database theory & human annotations if present
-    odb = facts.get("opening_db") or {}
+    # Smoothly weave Opening DB theory in pure Greek (never leak raw English/German!)
     if odb.get("moves"):
         top_m = odb["moves"][0]
-        label = " ".join(x for x in (odb.get("eco"), odb.get("opening")) if x).strip()
-        if top_m.get("comment"):
-            parts.append(f"Σημείωση βιβλίου: {top_m['comment']}")
-        elif label and odb.get("total_games", 0) >= 1:
-            alts = ", ".join(f"{m['san']} ({m['share_pct']:.0f}%)" for m in odb["moves"][:3])
-            parts.append(
-                f"Θεωρία [{label} · {odb['total_games']} παρτ.]: {alts}."
-            )
+        total_g = int(odb.get("total_games", 0))
+        op_label = _opening_label_el(odb.get("eco", ""), odb.get("opening", ""))
+        raw_cmt = (top_m.get("comment") or "").strip()
+        if raw_cmt and _is_mostly_greek(raw_cmt):
+            sentences.append(raw_cmt)
+        elif total_g >= 5:
+            move_num = int(facts.get("move_number", 1))
+            show_op = move_num >= 3 and bool(odb.get("opening") or odb.get("eco"))
+            src_txt = f" στην {op_label}" if show_op else ""
+            played_match = next((m for m in odb["moves"] if m["san"] == san), None)
+            alts = [m for m in odb["moves"] if m["san"] != san][:2]
+            if played_match:
+                alt_txt = ""
+                if alts:
+                    alt_txt = f", ενώ συχνές εναλλακτικές είναι οι {' / '.join(m['san'] for m in alts)}"
+                sentences.append(
+                    f"Αποτελεί δημοφιλή θεωρητική επιλογή{src_txt} ({played_match['share_pct']:.0f}%){alt_txt}."
+                )
+            elif alts:
+                top_names = " και ".join(f"{m['san']} ({m['share_pct']:.0f}%)" for m in odb["moves"][:2])
+                sentences.append(
+                    f"Στη θεωρία{src_txt} προτιμώνται συνήθως οι {top_names}."
+                )
+    elif best_line and len(best_line) >= 2 and best_san == san and not strat_notes:
+        sentences.append(f"Η προτεινόμενη συνέχεια {' '.join(best_line[:3])} διατηρεί αρμονικό συντονισμό.")
 
-    return " ".join(parts[:4])
+    return " ".join(sentences)
 
 
 def _extract_usage(data: dict[str, Any]) -> dict[str, int]:

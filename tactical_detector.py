@@ -31,6 +31,24 @@ PIECE_NAMES_EL: dict[chess.PieceType, str] = {
     chess.KING: "βασιλιάς",
 }
 
+PIECE_NAMES_ACC_EL: dict[chess.PieceType, str] = {
+    chess.PAWN: "το πιόνι",
+    chess.KNIGHT: "τον ίππο",
+    chess.BISHOP: "τον αξιωματικό",
+    chess.ROOK: "τον πύργο",
+    chess.QUEEN: "τη βασίλισσα",
+    chess.KING: "τον βασιλιά",
+}
+
+PIECE_NAMES_GEN_ACC_EL: dict[chess.PieceType, str] = {
+    chess.PAWN: "του πιονιού",
+    chess.KNIGHT: "του ίππου",
+    chess.BISHOP: "του αξιωματικού",
+    chess.ROOK: "του πύργου",
+    chess.QUEEN: "της βασίλισσας",
+    chess.KING: "του βασιλιά",
+}
+
 PIECE_NAMES_GEN_EL: dict[chess.PieceType, str] = {
     chess.PAWN: "πιονιού",
     chess.KNIGHT: "ίππου",
@@ -341,9 +359,9 @@ def extract_strategic_themes(
     if piece.piece_type in (chess.KNIGHT, chess.BISHOP) and move.from_square in START_MINORS[mover]:
         labels.append("Ανάπτυξη")
         if to_sq in CENTER_SQUARES or to_sq in EXTENDED_CENTER:
-            notes.append(f"Αναπτύσσεις τον/την {PIECE_NAMES_EL[piece.piece_type]} σε ενεργό τετράγωνο ({to_name}) με επιρροή στο κέντρο.")
+            notes.append(f"Αναπτύσσεις {PIECE_NAMES_ACC_EL[piece.piece_type]} σε ενεργό τετράγωνο ({to_name}) με επιρροή στο κέντρο.")
         else:
-            notes.append(f"Ολοκληρώνεις την ανάπτυξη του/της {PIECE_NAMES_EL[piece.piece_type]} στο {to_name}.")
+            notes.append(f"Ολοκληρώνεις την ανάπτυξη {PIECE_NAMES_GEN_ACC_EL[piece.piece_type]} στο {to_name}.")
 
     # 3. Center occupation & pawn breaks
     if piece.piece_type == chess.PAWN:
