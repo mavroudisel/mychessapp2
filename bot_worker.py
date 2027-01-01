@@ -82,6 +82,9 @@ def find_stockfish_binary(explicit_path: str | None = None) -> str | None:
         explicit_path,
         os.getenv("STOCKFISH_PATH"),
         str(Path(__file__).resolve().parent / "bin" / "stockfish"),
+        "/usr/games/stockfish",
+        "/usr/local/bin/stockfish",
+        "/usr/bin/stockfish",
         shutil.which("stockfish"),
     ]
     for path in candidates:
