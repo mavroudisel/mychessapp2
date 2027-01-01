@@ -30,7 +30,9 @@ SYSTEM_INSTRUCTION = (
     "(2) τη βαθμολογική/τακτική επίπτωση (cp ή ματ), και "
     "(3) ποιο θα ήταν το πιο συνεπές εναλλακτικό πλάνο αν υπάρχει καλύτερη κίνηση. "
     "Αν στα facts υπάρχει ξενόγλωσση σημείωση στο opening_db (π.χ. αγγλικά/γερμανικά), "
-    "μετέφρασε και ενσωμάτωσε την ιδέα της φυσικά στα ελληνικά — ΜΗΝ αντιγράφεις ξενόγλωσσες προτάσεις. "
+    "μετέφρασε και ενσωμάτωσε την ουσιαστική σκακιστική της ιδέα φυσικά σε ΕΝΙΑΙΑ ελληνική παράγραφο "
+    "(ΜΗΝ αντιγράφεις ξενόγλωσσες προτάσεις) και πρόσθεσε στο τέλος της παραγράφου `(from database)`. "
+    "Αποφεύγε ξερά ποσοστά — δίνε ουσιαστική σκακιστική ανάλυση (δομή πιονιών, στόχοι, σχέδια και των δύο πλευρών). "
     "ΑΠΑΓΟΡΕΥΕΤΑΙ να επινοήσεις κινήσεις ή απειλές που δεν υπάρχουν στα facts."
 )
 
@@ -101,11 +103,106 @@ def _opening_label_el(eco: str, opening: str) -> str:
     return "κλασική θεωρία"
 
 
-def generate_rule_based_comment(facts: dict[str, Any]) -> str:
-    """Produce a smooth, cohesive Greek coaching paragraph directly from verified facts.
+# Rich analytical opening ideas in Greek (keyed by SAN + ply window)
+OPENING_IDEAS_EL: dict[tuple[int, str, str], str] = {
+    (1, "white", "e4"): (
+        "Με το e4 ανοίγεις άμεσα τις διαγωνίους της βασίλισσας και του αξιωματικού στο f1, διεκδικείς το τετράγωνο d5 "
+        "και στοχεύεις σε γρήγορη ανάπτυξη με επιθετικές προοπτικές γύρω από το κέντρο και το f7."
+    ),
+    (1, "white", "d4"): (
+        "Με το d4 διεκδικείς σταθερό κέντρο με υποστήριξη της βασίλισσας, προετοιμάζοντας τον έλεγχο του e5 "
+        "και συνήθως πιο μακροπρόθεσμα, θεσιακά πλάνα γύρω από το c4."
+    ),
+    (1, "white", "c4"): (
+        "Το Αγγλικό Άνοιγμα (c4) ασκεί πλευρική πίεση στο d5 και κρατά ευέλικτη τη δομή σου, "
+        "με συχνές μεταθέσεις σε Γκαμπί της Βασίλισσας ή σε Σικελική με ανάποδα χρώματα."
+    ),
+    (1, "white", "Nf3"): (
+        "Η ανάπτυξη Nf3 ελέγχει ευέλικτα τα e5 και d4 χωρίς να δεσμεύει ακόμα τα κεντρικά πιόνια, "
+        "κρατώντας ανοιχτές τις επιλογές για Ρέτι, Καταλανική ή κλασικό d4."
+    ),
+    (1, "black", "c5"): (
+        "Η Σικελική Άμυνα (c5) είναι η πιο μαχητική απάντηση στο e4: παλεύει ασύμμετρα για το κέντρο "
+        "ελέγχοντας το d4, δημιουργεί ημιανοιχτή στήλη c για μελλοντική αντεπίθεση στην πτέρυγα της βασίλισσας "
+        "και αποφεύγει τη συμμετρία."
+    ),
+    (1, "black", "e5"): (
+        "Με το e5 απαντάς συμμετρικά στο κέντρο, εμποδίζεις την εύκολη επέκταση d4 και ανοίγεις "
+        "τις γραμμές για τα δικά σου ελαφρά κομμάτια (Nf6, Bc5/Be7)."
+    ),
+    (1, "black", "c6"): (
+        "Η Κάρο-Καν (c6) χτίζει πολύ στέρεη δομή: προετοιμάζει το d5 με υποστήριξη πιονιού, "
+        "διατηρώντας ανοιχτή την έξοδο για τον λευκοτετράγωνο αξιωματικό πριν παιχτεί το e6."
+    ),
+    (1, "black", "e6"): (
+        "Η Γαλλική Άμυνα (e6) στοχεύει σε αντεπίθεση με d5 κρατώντας κλειστό και ανθεκτικό κέντρο, "
+        "με βασικό μακροπρόθεσμο πλάνο το ρήγμα c5 και πίεση στο d4."
+    ),
+    (1, "black", "d5"): (
+        "Με το d5 αμφισβητείς άμεσα το λευκό κέντρο, δημιουργώντας γρήγορα ένταση και ανοιχτούς δρόμους "
+        "για την ανάπτυξη των κομματιών σου."
+    ),
+    (1, "black", "Nf6"): (
+        "Η κίνηση Nf6 αναπτύσσει δυναμικά τον ίππο, ελέγχει το e4 και αποτρέπει την άνετη δημιουργία "
+        "ιδανικού κέντρου e4+d4, αφήνοντας ανοιχτές επιλογές για Ινδικά ή Νιμζοϊνδικά συστήματα."
+    ),
+    (2, "white", "Nf3"): (
+        "Ο ίππος στο f3 πιέζει αμέσως το e5, ελέγχει το d4 και προετοιμάζει το μικρό ροκέ — "
+        "αποτελεί τη φυσικότερη ανάπτυξη που συνδυάζει άμυνα και πρωτοβουλία."
+    ),
+    (2, "black", "Nc6"): (
+        "Το Nc6 υπερασπίζεται το e5 με ταυτόχρονη ανάπτυξη και ενισχύει τον έλεγχο στο d4, "
+        "θέτοντας τις βάσεις για Ιταλική, Ισπανική ή Σκωτσέζικη."
+    ),
+    (2, "white", "c4"): (
+        "Το Γκαμπί της Βασίλισσας (c4) αμφισβητεί πλευρικά το πιόνι στο d5 για να αποκτήσεις "
+        "ισχυρότερη κεντρική παρουσία (e4) και ανοιχτή στήλη c για τον πύργο."
+    ),
+    (2, "white", "Bf4"): (
+        "Το Σύστημα Λονδίνου (Bf4) βγάζει τον αξιωματικό έξω από την αλυσίδα πιονιών πριν το e3, "
+        "χτίζοντας ανθεκτική πυραμίδα με μακροπρόθεσμο έλεγχο στο e5."
+    ),
+    (3, "white", "Bc4"): (
+        "Με το Bc4 σημαδεύεις την πιο ευαίσθητη τετραγωνική αδυναμία των Μαύρων (f7), "
+        "προετοιμάζεις άμεσο ροκέ και δημιουργείς τακτικές δυνατότητες γύρω από c3–d4 ή Ng5."
+    ),
+    (3, "white", "Bb5"): (
+        "Η Ισπανική Παρτίδα (Bb5) ασκεί μακροχρόνια πίεση στον υπερασπιστή του e5 (τον ίππο στο c6), "
+        "αποφεύγοντας τις βιαστικές ανταλλαγές και προετοιμάζοντας σταδιακή κυριαρχία στο κέντρο."
+    ),
+    (3, "black", "Bc5"): (
+        "Το Bc5 αναπτύσσει ενεργά τον αξιωματικό στοχεύοντας το f2, επιταχύνει το ροκέ "
+        "και δημιουργεί δυναμική αντιπαράθεση στη διαγώνιο a7–g1."
+    ),
+    (3, "black", "Nf6"): (
+        "Το Nf6 επιτίθεται αμέσως στο e4, αναγκάζοντας τα Λευκά να αποφασίσουν ανάμεσα σε υπεράσπιση "
+        "(Nc3/d3) ή πιο οξεία κεντρική μάχη (d4/Ng5)."
+    ),
+}
 
-    Never leaks raw foreign-language (English/German) PGN annotations into Greek output.
-    """
+
+def _describe_db_balance_el(played_match: dict[str, Any] | None, odb: dict[str, Any]) -> str:
+    """Turn raw database numbers into meaningful competitive insight (not dry % boilerplate)."""
+    if not played_match:
+        return ""
+    w = float(played_match.get("white_win_pct", 0.0))
+    d = float(played_match.get("draw_pct", 0.0))
+    b = float(played_match.get("black_win_pct", 0.0))
+    if w >= b + 12:
+        trend = "στατιστικά δίνει στα Λευκά αισθητά καλύτερες πιθανότητες νίκης"
+    elif b >= w + 12:
+        trend = "στατιστικά ευνοεί τα Μαύρα σε πρακτικές παρτίδες"
+    elif d >= 28:
+        trend = "τείνει να οδηγεί σε πολύ ισορροπημένες, στερεές θέσεις"
+    else:
+        trend = "παράγει πρακτικά αμφίρροπες και μαχητικές θέσεις"
+    alts = [m["san"] for m in odb.get("moves", []) if m["san"] != played_match["san"]][:2]
+    alt_str = f" — εναλλακτικά σχέδια στη θεωρία είναι {' και '.join(alts)}" if alts else ""
+    return f"Πρακτικά, η {played_match['san']} {trend}{alt_str} (from database)."
+
+
+def generate_rule_based_comment(facts: dict[str, Any]) -> str:
+    """Produce a rich, cohesive Greek coaching paragraph directly from verified facts."""
     san = facts.get("san", "")
     cls = facts.get("classification", "good")
     diff = int(facts.get("eval_diff_cp", 0))
@@ -121,12 +218,14 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
     strategic = facts.get("strategic") or {}
     strat_notes = strategic.get("notes_el") or []
     phase_el = strategic.get("phase_el") or ""
+    move_num = int(facts.get("move_number", 0))
+    mover_color = facts.get("color", "white")
     odb = facts.get("opening_db") or {}
 
     if facts.get("is_checkmate"):
         return f"Ματ με την κίνηση {san}! Άψογη εκτέλεση που σφραγίζει οριστικά τη νίκη."
     if facts.get("is_stalemate"):
-        return f"Η {san} οδηγεί σε πατ και ισοπαλία, οπότε αξίζει να δεις αν υπήρχε τρόπος να αποφύγεις την απλοποίηση."
+        return f"Η {san} οδηγεί σε πατ και ισοπαλία — αξίζει να δεις αν υπήρχε τρόπος να διατηρήσεις την ένταση και να κερδίσεις."
 
     if mate_after is not None and mate_after < 0:
         moves_to_mate = abs(mate_after)
@@ -146,7 +245,6 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
             "inaccuracy": f"Η {san} είναι μια μικρή ανακρίβεια ({_format_cp(diff)})",
         }[cls]
         if strat_notes:
-            # Smoothly blend intention with drawback
             first_idea = strat_notes[0].rstrip(".")
             first_idea = first_idea[0].lower() + first_idea[1:] if len(first_idea) > 1 else first_idea.lower()
             sentences.append(f"{lead}: παρότι {first_idea}, τακτικά αφήνει περιθώριο αντίδρασης στον αντίπαλο.")
@@ -174,57 +272,52 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
             line_hint = f" (συνεχίζοντας {' '.join(best_line[:3])})" if len(best_line) > 1 else ""
             sentences.append(f"Καλύτερο στρατηγικό πλάνο εδώ ήταν η {best_san}{line_hint}.")
 
+        if odb.get("moves") and int(odb.get("total_games", 0)) >= 5:
+            top_db = odb["moves"][0]
+            if top_db["san"] != san:
+                sentences.append(f"Στις καταγεγραμμένες παρτίδες προτιμάται συχνότερα η {top_db['san']} για να διατηρείται ο έλεγχος της θέσης (from database).")
+
         return " ".join(sentences)
 
-    # Positive / Strategic moves — ONE smooth cohesive paragraph
+    # Rich curated opening insight when available
+    opening_idea = OPENING_IDEAS_EL.get((move_num, mover_color, san))
+
     if double_targets and diff >= -30:
         targets_str = " και ".join(double_targets[:2])
-        sentences.append(f"Η {san} είναι μια εξαιρετική τακτική κίνηση που δημιουργεί διπλή απειλή σε {targets_str}.")
+        sentences.append(f"Η {san} είναι εξαιρετική τακτική κίνηση που δημιουργεί διπλή απειλή σε {targets_str}, κερδίζοντας καθαρή πρωτοβουλία.")
+    elif opening_idea:
+        sentences.append(opening_idea)
     elif cls == "best" and best_san:
         phase_txt = f" σε αυτή τη φάση ({phase_el.lower()})" if phase_el else ""
         sentences.append(f"Η {san} είναι η κορυφαία επιλογή του Stockfish{phase_txt}.")
     elif diff > 25:
         sentences.append(f"Πολύ δυνατή επιλογή η {san}, η οποία βελτιώνει τη θέση σου κατά {_format_cp(diff)} και σου δίνει την πρωτοβουλία.")
     elif facts.get("gives_check"):
-        sentences.append(f"Δυναμικό σαχ με την {san} που περιορίζει τις επιλογές του αντιπάλου.")
+        sentences.append(f"Δυναμικό σαχ με την {san} που περιορίζει τις επιλογές του αντιπάλου και σε κρατάει σε θέση ισχύος.")
     elif facts.get("captured_piece_el"):
-        sentences.append(f"Εύστοχη σύλληψη ({facts['captured_piece_el']}) με την {san} που κρατάει τον έλεγχο της θέσης.")
+        sentences.append(f"Εύστοχη σύλληψη ({facts['captured_piece_el']}) με την {san} που διατηρεί τον έλεγχο της θέσης.")
     elif facts.get("is_promotion"):
         sentences.append(f"Η προαγωγή πιονιού με την {san} σφραγίζει αποφασιστικό υλικό πλεονέκτημα.")
     else:
         sentences.append(f"Η {san} είναι μια σταθερή και υγιής κίνηση ({_format_cp(diff)}).")
 
-    if strat_notes:
+    if strat_notes and not opening_idea:
         sentences.append(" ".join(strat_notes[:2]))
 
-    # Smoothly weave Opening DB theory in pure Greek (never leak raw English/German!)
+    if best_line and len(best_line) >= 2 and not opening_idea:
+        sentences.append(f"Η συνέχεια {' '.join(best_line[:4])} δείχνει το πιο συνεπές πλάνο για τις επόμενες κινήσεις.")
+
+    # Integrate PGN database clearly marked with (from database)
     if odb.get("moves"):
         top_m = odb["moves"][0]
-        total_g = int(odb.get("total_games", 0))
-        op_label = _opening_label_el(odb.get("eco", ""), odb.get("opening", ""))
         raw_cmt = (top_m.get("comment") or "").strip()
         if raw_cmt and _is_mostly_greek(raw_cmt):
-            sentences.append(raw_cmt)
-        elif total_g >= 5:
-            move_num = int(facts.get("move_number", 1))
-            show_op = move_num >= 3 and bool(odb.get("opening") or odb.get("eco"))
-            src_txt = f" στην {op_label}" if show_op else ""
+            sentences.append(f"{raw_cmt} (from database)")
+        elif int(odb.get("total_games", 0)) >= 5:
             played_match = next((m for m in odb["moves"] if m["san"] == san), None)
-            alts = [m for m in odb["moves"] if m["san"] != san][:2]
-            if played_match:
-                alt_txt = ""
-                if alts:
-                    alt_txt = f", ενώ συχνές εναλλακτικές είναι οι {' / '.join(m['san'] for m in alts)}"
-                sentences.append(
-                    f"Αποτελεί δημοφιλή θεωρητική επιλογή{src_txt} ({played_match['share_pct']:.0f}%){alt_txt}."
-                )
-            elif alts:
-                top_names = " και ".join(f"{m['san']} ({m['share_pct']:.0f}%)" for m in odb["moves"][:2])
-                sentences.append(
-                    f"Στη θεωρία{src_txt} προτιμώνται συνήθως οι {top_names}."
-                )
-    elif best_line and len(best_line) >= 2 and best_san == san and not strat_notes:
-        sentences.append(f"Η προτεινόμενη συνέχεια {' '.join(best_line[:3])} διατηρεί αρμονικό συντονισμό.")
+            insight = _describe_db_balance_el(played_match, odb)
+            if insight:
+                sentences.append(insight)
 
     return " ".join(sentences)
 
