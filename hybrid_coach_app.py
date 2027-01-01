@@ -619,6 +619,12 @@ def create_app() -> Flask:
 
     @app.route("/api/health")
     def api_health() -> Response:
+        sf_name = None
+        if analyzer._engine is not None:
+            try:
+                sf_name = (analyzer._engine.id or {}).get("name")
+            except Exception:
+                sf_name = None
         return jsonify(
             {
                 "status": "ok",
@@ -626,6 +632,7 @@ def create_app() -> Flask:
                 "target_username": bot_engine.target_username,
                 "stockfish_available": analyzer.has_stockfish,
                 "stockfish_path": analyzer.stockfish_path,
+                "stockfish_version": sf_name,
                 "onnx_loaded": bot_engine.has_onnx,
                 "onnx_model_path": str(bot_engine.model_path),
                 "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),

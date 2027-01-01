@@ -60,11 +60,41 @@ python3 -m venv "${APP_DIR}/.venv"
 "${APP_DIR}/.venv/bin/pip" install --upgrade pip
 "${APP_DIR}/.venv/bin/pip" install -r "${APP_DIR}/requirements.txt"
 
-SF_BIN="$(command -v stockfish || true)"
+SF_BIN=""
+# Install official Stockfish 19 universal binary matching architecture (ARM64 or x86_64)
+mkdir -p "${APP_DIR}/bin"
+SF_TAG="${STOCKFISH_VERSION:-sf_19}"
+if [ "${ARCH}" = "aarch64" ] || [ "${ARCH}" = "arm64" ]; then
+  SF_ASSET_URL="$(curl -fsSL "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/${SF_TAG}" | python3 -c "import sys,json; d=json.load(sys.stdin); hits=[a['browser_download_url'] for a in d.get('assets',[]) if 'arm64' in a['name'].lower() and 'linux' in a['name'].lower() and 'universal' in a['name'].lower()]; print(hits[0] if hits else '')" 2>/dev/null || true)"
+else
+  SF_ASSET_URL="$(curl -fsSL "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/${SF_TAG}" | python3 -c "import sys,json; d=json.load(sys.stdin); hits=[a['browser_download_url'] for a in d.get('assets',[]) if 'x86-64' in a['name'].lower() and ('universal' in a['name'].lower() or 'ubuntu' in a['name'].lower())]; print(hits[0] if hits else '')" 2>/dev/null || true)"
+fi
+
+if [ -n "${SF_ASSET_URL}" ]; then
+  echo "==> [oracle-setup] Downloading official Stockfish (${SF_TAG}): ${SF_ASSET_URL}"
+  TMP_SF="/tmp/sf_download"
+  rm -rf "${TMP_SF}" && mkdir -p "${TMP_SF}"
+  if curl -fsSL "${SF_ASSET_URL}" -o "${TMP_SF}/sf.archive"; then
+    tar -xf "${TMP_SF}/sf.archive" -C "${TMP_SF}" || true
+    FOUND_SF="$(find "${TMP_SF}" -type f -name 'stockfish*' ! -name '*.tar*' ! -name '*.gz' | head -n 1 || true)"
+    if [ -n "${FOUND_SF}" ]; then
+      cp "${FOUND_SF}" "${APP_DIR}/bin/stockfish"
+      chmod +x "${APP_DIR}/bin/stockfish"
+      SF_BIN="${APP_DIR}/bin/stockfish"
+    fi
+  fi
+  rm -rf "${TMP_SF}"
+fi
+
+if [ -z "${SF_BIN}" ]; then
+  SF_BIN="$(ls /usr/games/stockfish /usr/bin/stockfish 2>/dev/null | head -n 1 || command -v stockfish || true)"
+fi
+
 if [ -n "${SF_BIN}" ]; then
   echo "==> [oracle-setup] Stockfish verified at ${SF_BIN}"
+  grep -q '^STOCKFISH_PATH=' "${APP_DIR}/.env" && sed -i "s|^STOCKFISH_PATH=.*|STOCKFISH_PATH=${SF_BIN}|" "${APP_DIR}/.env" || echo "STOCKFISH_PATH=${SF_BIN}" >> "${APP_DIR}/.env"
 else
-  echo "[WARN] Stockfish binary not found in PATH — check installation."
+  echo "[WARN] Stockfish binary not found — check installation."
 fi
 
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"

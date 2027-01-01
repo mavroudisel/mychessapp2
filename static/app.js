@@ -306,6 +306,51 @@
     setTimeout(() => rip.remove(), 520);
   }
 
+  function triggerCaptureVanish(sq, capturedSymbol) {
+    if (!sq || !capturedSymbol || prefersReducedMotion()) return;
+    const btn = boardEl.querySelector(`[data-square="${sq}"]`);
+    if (!btn) return;
+
+    // 1. Captured piece ghost spin + shrink + fade out
+    const ghost = document.createElement('span');
+    ghost.className = 'fx-captured-ghost';
+    ghost.appendChild(createPieceSvg(capturedSymbol));
+    btn.appendChild(ghost);
+    if (typeof ghost.animate === 'function') {
+      ghost.animate(
+        [
+          { transform: 'scale(1.08) rotate(0deg) translateY(0px)', opacity: 0.95 },
+          { transform: 'scale(0.16) rotate(28deg) translateY(-10px)', opacity: 0 },
+        ],
+        { duration: 360, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' }
+      );
+    }
+    setTimeout(() => ghost.remove(), 400);
+
+    // 2. Micro-shard burst radiating outward from the fallen piece
+    const isWhite = capturedSymbol === capturedSymbol.toUpperCase();
+    const shardColor = isWhite ? '#f8fafc' : '#334155';
+    for (let i = 0; i < 8; i++) {
+      const s = document.createElement('span');
+      s.className = 'fx-capture-shard';
+      s.style.background = shardColor;
+      s.style.insetInlineStart = '50%';
+      s.style.insetBlockStart = '50%';
+      s.style.border = '1px solid rgba(30,227,160,0.65)';
+      btn.appendChild(s);
+      const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.25;
+      const dist = 20 + Math.random() * 24;
+      s.animate(
+        [
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist).toFixed(0)}px)) scale(0.2)`, opacity: 0 },
+        ],
+        { duration: 340 + Math.random() * 110, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+      );
+      setTimeout(() => s.remove(), 480);
+    }
+  }
+
   function triggerBlunderShake() {
     if (!boardFrameEl || prefersReducedMotion()) return;
     boardFrameEl.classList.remove('fx-blunder-shake');
@@ -660,6 +705,9 @@
     if (anim && anim.from && anim.to) {
       const movedPiece = board[anim.to];
       animatePieceMove(anim.from, anim.to, movedPiece);
+      if (anim.captured) {
+        triggerCaptureVanish(anim.to, anim.captured);
+      }
       if (badgeFacts) {
         if (badgeFacts.is_checkmate) {
           triggerVictoryConfetti();
@@ -916,7 +964,13 @@
     state.lastMove = step.uci ? { from: step.uci.slice(0, 2), to: step.uci.slice(2, 4) } : null;
     state.inCheck = Boolean(step.facts && step.facts.gives_check);
 
-    const anim = (target === prevPly + 1 && state.lastMove) ? state.lastMove : null;
+    const prevStep = state.steps[prevPly];
+    const anim = (target === prevPly + 1 && state.lastMove)
+      ? {
+          ...state.lastMove,
+          captured: prevStep ? parseFen(prevStep.fen).board[state.lastMove.to] : null,
+        }
+      : null;
     updateEvalBar();
     renderBoard(anim);
     renderMovesList();
@@ -1086,8 +1140,10 @@
       return;
     }
 
+    const prevBoardMap = parseFen(state.fen).board;
     state.fen = data.fen;
     state.lastMove = { from: data.uci.slice(0, 2), to: data.uci.slice(2, 4) };
+    const capturedByPlayer = prevBoardMap[state.lastMove.to] || null;
     state.inCheck = Boolean(data.in_check);
 
     // Live 3-Tier Coach Analysis
@@ -1122,7 +1178,7 @@
     state.steps.push(newStep);
     state.currentPly = newStep.ply;
     updateEvalBar();
-    renderBoard(state.lastMove);
+    renderBoard({ ...state.lastMove, captured: capturedByPlayer });
     renderMovesList();
     renderEvalChart();
     renderCoachPanel(newStep);
@@ -1150,8 +1206,10 @@
         });
         const applied = await applyResp.json();
         if (applied.ok) {
+          const prevBotBoard = parseFen(state.fen).board;
           state.fen = applied.fen;
           state.lastMove = { from: applied.uci.slice(0, 2), to: applied.uci.slice(2, 4) };
+          const capturedByBot = prevBotBoard[state.lastMove.to] || null;
           state.inCheck = Boolean(applied.in_check);
 
           const postAnalysisResp = await fetch('/api/analyze-position', {
@@ -1194,7 +1252,7 @@
           state.currentPly = botStep.ply;
           await refreshSandboxLegal();
           updateEvalBar();
-          renderBoard(state.lastMove);
+          renderBoard({ ...state.lastMove, captured: capturedByBot });
           renderMovesList();
           renderEvalChart();
           renderCoachPanel(botStep);
@@ -1322,6 +1380,7 @@
     });
     if (!resp.ok) return;
     const data = await resp.json();
+    const prevLiveBoard = parseFen(state.fen).board;
     state.fen = data.fen;
     state.legalMoves = data.legal || {};
     state.inCheck = Boolean(data.in_check);
@@ -1331,7 +1390,9 @@
     state.liveLastPgn = data.pgn || '';
 
     const isNewMove = state.steps.length - 1 > prevMoveCount;
-    const anim = isNewMove && state.lastMove ? state.lastMove : null;
+    const anim = (isNewMove && state.lastMove)
+      ? { ...state.lastMove, captured: prevLiveBoard[state.lastMove.to] || null }
+      : null;
     renderBoard(anim);
     renderMovesList();
     if (isNewMove) {
