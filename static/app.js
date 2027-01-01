@@ -303,7 +303,7 @@
     const rip = document.createElement('span');
     rip.className = `fx-ripple ripple-${variant}`;
     btn.appendChild(rip);
-    setTimeout(() => rip.remove(), 520);
+    setTimeout(() => rip.remove(), 820);
   }
 
   function triggerCaptureVanish(sq, capturedSymbol) {
@@ -311,7 +311,7 @@
     const btn = boardEl.querySelector(`[data-square="${sq}"]`);
     if (!btn) return;
 
-    // 1. Captured piece ghost spin + shrink + fade out
+    // 1. Captured piece ghost lifts, spins, shrinks, and fades out clearly (780ms)
     const ghost = document.createElement('span');
     ghost.className = 'fx-captured-ghost';
     ghost.appendChild(createPieceSvg(capturedSymbol));
@@ -319,35 +319,37 @@
     if (typeof ghost.animate === 'function') {
       ghost.animate(
         [
-          { transform: 'scale(1.08) rotate(0deg) translateY(0px)', opacity: 0.95 },
-          { transform: 'scale(0.16) rotate(28deg) translateY(-10px)', opacity: 0 },
+          { transform: 'scale(1.12) rotate(0deg) translateY(0px)', opacity: 1, offset: 0 },
+          { transform: 'scale(1.0) rotate(12deg) translateY(-4px)', opacity: 0.9, offset: 0.35 },
+          { transform: 'scale(0.14) rotate(36deg) translateY(-16px)', opacity: 0, offset: 1 },
         ],
-        { duration: 360, easing: 'cubic-bezier(0.32, 0, 0.67, 0)', fill: 'forwards' }
+        { duration: 780, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)', fill: 'forwards' }
       );
     }
-    setTimeout(() => ghost.remove(), 400);
+    setTimeout(() => ghost.remove(), 840);
 
-    // 2. Micro-shard burst radiating outward from the fallen piece
+    // 2. Crisp shard burst radiating outward (720-940ms)
     const isWhite = capturedSymbol === capturedSymbol.toUpperCase();
     const shardColor = isWhite ? '#f8fafc' : '#334155';
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       const s = document.createElement('span');
       s.className = 'fx-capture-shard';
       s.style.background = shardColor;
       s.style.insetInlineStart = '50%';
       s.style.insetBlockStart = '50%';
-      s.style.border = '1px solid rgba(30,227,160,0.65)';
+      s.style.border = '1px solid rgba(30,227,160,0.8)';
       btn.appendChild(s);
-      const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.25;
-      const dist = 20 + Math.random() * 24;
+      const ang = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
+      const dist = 26 + Math.random() * 34;
       s.animate(
         [
-          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
-          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist).toFixed(0)}px)) scale(0.2)`, opacity: 0 },
+          { transform: 'translate(-50%, -50%) scale(1.15)', opacity: 1, offset: 0 },
+          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist * 0.65).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist * 0.65).toFixed(0)}px)) scale(0.9)`, opacity: 0.85, offset: 0.45 },
+          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist).toFixed(0)}px)) scale(0.15)`, opacity: 0, offset: 1 },
         ],
-        { duration: 340 + Math.random() * 110, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+        { duration: 740 + Math.random() * 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
       );
-      setTimeout(() => s.remove(), 480);
+      setTimeout(() => s.remove(), 1000);
     }
   }
 
@@ -475,6 +477,33 @@
     addLeg(`?!${inacc}`);
     addLeg(`?${mistake}`);
     addLeg(`??${blunder}`);
+  }
+
+  // Auto-close hamburger menu popover whenever an action inside it is clicked
+  const navMenuPopover = document.getElementById('nav-menu-popover');
+  function closeNavMenu() {
+    if (!navMenuPopover) return;
+    try {
+      if (typeof navMenuPopover.hidePopover === 'function' && navMenuPopover.matches(':popover-open')) {
+        navMenuPopover.hidePopover();
+      }
+    } catch { /* ignore */ }
+  }
+  if (navMenuPopover) {
+    navMenuPopover.addEventListener('click', (e) => {
+      const action = e.target.closest('button, a');
+      if (action && action.id !== 'btn-sound-toggle' && action.id !== 'btn-theme-toggle') {
+        closeNavMenu();
+      }
+    });
+  }
+
+  // Fallback for browsers without Popover API
+  if (!Object.hasOwn(HTMLElement.prototype, 'popover') && navMenuPopover) {
+    const menuBtn = document.getElementById('btn-menu-toggle');
+    if (menuBtn) {
+      menuBtn.addEventListener('click', () => navMenuPopover.classList.toggle('hidden'));
+    }
   }
 
   // Toast helper (supports Popover API with safe fallback)
