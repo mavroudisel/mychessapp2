@@ -76,18 +76,33 @@ class TestTacticalDetectorAndCoach(unittest.TestCase):
 
     def test_skips_quiet_move(self) -> None:
         board = chess.Board()
-        move = chess.Move.from_uci("e2e4")
+        move = chess.Move.from_uci("a2a3")
         facts = extract_tactical_facts(
             board_before=board,
             move=move,
             eval_before_cp=20,
-            eval_after_cp=30,
-            best_move_uci="e2e4",
+            eval_after_cp=22,
+            best_move_uci="a2a3",
         )
         self.assertFalse(should_narrate(facts))
         res = generate_coach_comment(facts, api_key="")
         self.assertTrue(res["skipped"])
         self.assertIsNone(res["comment"])
+
+    def test_explains_strategic_themes_in_greek(self) -> None:
+        board = chess.Board("3r2k1/pp3ppp/8/8/8/8/PP3PPP/R5K1 w - - 0 20")
+        move = chess.Move.from_uci("a1e1")
+        facts = extract_tactical_facts(
+            board_before=board,
+            move=move,
+            eval_before_cp=10,
+            eval_after_cp=20,
+            best_move_uci="a1e1",
+        )
+        self.assertIn("Ανοιχτή στήλη", facts["strategic"]["labels_el"])
+        res = generate_coach_comment(facts, api_key="")
+        self.assertFalse(res["skipped"])
+        self.assertIn("ανοιχτή στήλη", res["comment"])
 
     def test_detects_castling_loss(self) -> None:
         board = chess.Board("rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4")

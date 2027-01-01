@@ -799,6 +799,12 @@
     }
     if (facts.gives_check) addChip('Σαχ +');
     if (facts.is_checkmate) addChip('Ματ #');
+    if (facts.strategic) {
+      if (facts.strategic.phase_el) addChip(`Φάση: ${facts.strategic.phase_el}`);
+      for (const lbl of (facts.strategic.labels_el || [])) {
+        addChip(`🎯 ${lbl}`);
+      }
+    }
   }
 
   function renderMovesList() {
