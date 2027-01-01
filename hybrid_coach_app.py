@@ -45,6 +45,7 @@ from lichess_auth import (
     generate_state,
     revoke_token,
 )
+from opening_db import get_opening_db_stats, lookup_opening_position
 from player_style import (
     build_profile_from_pgns,
     evaluate_profile_with_stockfish,
@@ -640,7 +641,8 @@ def create_app() -> Flask:
                 "blunder_threshold_cp": BLUNDER_THRESHOLD_CP,
                 "oauth_client_id": LICHESS_CLIENT_ID,
                 "authenticated": bool(session.get("lichess_token")),
-                "active_profile": summarize_profile(bot_engine.active_profile),
+                "active_profile": summarize_profile(_get_session_profile()),
+                "opening_db": get_opening_db_stats(),
             }
         )
 
@@ -1461,6 +1463,9 @@ def create_app() -> Flask:
                         mate_before=before_eval["mate"],
                         mate_after=mate_after_mover,
                     )
+                    odb_hit = lookup_opening_position(board_before)
+                    if odb_hit:
+                        facts["opening_db"] = odb_hit
                     coach = (
                         generate_coach_comment(facts)
                         if use_llm
@@ -1527,6 +1532,7 @@ def create_app() -> Flask:
             "last_move_san": data.get("last_move_san") or client_facts.get("san"),
             "last_move_classification": client_facts.get("classification"),
             "strategic_labels": ((client_facts.get("strategic") or {}).get("labels_el") or []),
+            "opening_db": lookup_opening_position(board),
             "engine": sf.get("engine"),
         }
 
@@ -1658,6 +1664,9 @@ def create_app() -> Flask:
                 mate_before=prev_eval["mate"],
                 mate_after=mate_after_mover,
             )
+            odb_hit = lookup_opening_position(board_before)
+            if odb_hit:
+                facts["opening_db"] = odb_hit
 
             color_key = facts["color"]
             cls = facts["classification"]

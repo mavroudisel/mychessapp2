@@ -15,7 +15,8 @@ training/artifacts/
 *.pt
 *.pth
 
-# Local binaries, user profiles & OS files
+# Local binaries, user profiles, PGN library & OS files
 bin/stockfish
 user_profiles/
+PGN/
 .DS_Store

@@ -238,7 +238,28 @@ class PersonalizedBotEngine:
         return _weighted_choice(candidates[:4])
 
     def predict_opening_book_move(self, board: chess.Board) -> tuple[chess.Move | None, float]:
-        """Return a varied human opening book move (prevents robotic Stockfish openings)."""
+        """Return a varied opening move: prefers indexed local PGN Opening DB, else built-in human book."""
+        if board.fullmove_number > 14:
+            return None, 0.0
+
+        # 1. Local compiled PGN Opening Database (if built with opening_db.py)
+        try:
+            from opening_db import lookup_opening_position
+
+            db_hit = lookup_opening_position(board, limit=6)
+            if db_hit and db_hit.get("moves"):
+                legal_map = {mv.uci(): mv for mv in board.legal_moves}
+                cands = [
+                    (legal_map[m["uci"]], float(m["games"]))
+                    for m in db_hit["moves"]
+                    if m["uci"] in legal_map
+                ]
+                if cands:
+                    return _weighted_choice(cands[:4])
+        except Exception:
+            pass
+
+        # 2. Built-in curated human opening book
         if board.fullmove_number > 8:
             return None, 0.0
         parts = board.fen().split(" ")

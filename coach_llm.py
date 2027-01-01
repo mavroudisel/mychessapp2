@@ -145,7 +145,20 @@ def generate_rule_based_comment(facts: dict[str, Any]) -> str:
     elif best_line and len(best_line) >= 2 and best_san == san:
         parts.append(f"Η συνέχεια {' '.join(best_line[:3])} διατηρεί την πίεση.")
 
-    return " ".join(parts[:3])
+    # Enrich with real compiled PGN Opening Database theory & human annotations if present
+    odb = facts.get("opening_db") or {}
+    if odb.get("moves"):
+        top_m = odb["moves"][0]
+        label = " ".join(x for x in (odb.get("eco"), odb.get("opening")) if x).strip()
+        if top_m.get("comment"):
+            parts.append(f"Σημείωση βιβλίου: {top_m['comment']}")
+        elif label and odb.get("total_games", 0) >= 1:
+            alts = ", ".join(f"{m['san']} ({m['share_pct']:.0f}%)" for m in odb["moves"][:3])
+            parts.append(
+                f"Θεωρία [{label} · {odb['total_games']} παρτ.]: {alts}."
+            )
+
+    return " ".join(parts[:4])
 
 
 def _extract_usage(data: dict[str, Any]) -> dict[str, int]:
