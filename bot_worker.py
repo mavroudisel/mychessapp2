@@ -239,7 +239,7 @@ class PersonalizedBotEngine:
 
     def predict_opening_book_move(self, board: chess.Board) -> tuple[chess.Move | None, float]:
         """Return a varied opening move: prefers indexed local PGN Opening DB, else built-in human book."""
-        if board.fullmove_number > 14:
+        if board.fullmove_number > 28:
             return None, 0.0
 
         # 1. Local compiled PGN Opening Database (if built with opening_db.py)

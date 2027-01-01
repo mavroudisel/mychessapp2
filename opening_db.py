@@ -3,7 +3,7 @@
 Compiles small or massive `.pgn` databases into a fast local SQLite opening book
 (`user_profiles/opening_db.sqlite`) indexed by normalized FEN position key.
 
-Stores for each opening position (up to `max_plies`, default 28 / move 14):
+Stores for each opening position (up to `max_plies`, default 56 / move 28):
 - Move frequency (`games`), White/Draw/Black outcomes
 - Average player Elo (when present in headers)
 - ECO code & Opening name
@@ -85,7 +85,7 @@ def build_opening_db(
     pgn_inputs: list[Path],
     db_path: Path = DEFAULT_DB_PATH,
     max_games: int = 50_000,
-    max_plies: int = 28,
+    max_plies: int = 56,
     min_elo: int = 0,
 ) -> dict[str, int]:
     """Stream one or more PGN files into an indexed SQLite opening & commentary database."""
@@ -283,7 +283,7 @@ def lookup_opening_position(
     limit: int = 6,
 ) -> dict[str, Any] | None:
     """Instant O(1) lookup of theory moves, W/D/L %, ECO, and human PGN comments."""
-    if not db_path.exists() or board.fullmove_number > 16:
+    if not db_path.exists() or board.fullmove_number > 30:
         return None
     pos_k = position_key(board)
     try:
@@ -346,7 +346,7 @@ def main() -> None:
     parser.add_argument("inputs", nargs="+", help="PGN file(s) or directory containing .pgn files")
     parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="Output SQLite DB path")
     parser.add_argument("--max-games", type=int, default=50_000, help="Max games to index")
-    parser.add_argument("--max-plies", type=int, default=28, help="Max plies per game (28 = 14 moves)")
+    parser.add_argument("--max-plies", type=int, default=56, help="Max plies per game (56 = 28 moves)")
     parser.add_argument("--min-elo", type=int, default=0, help="Optional minimum average Elo filter")
     args = parser.parse_args()
 
