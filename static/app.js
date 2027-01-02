@@ -125,6 +125,12 @@
     globalEventSource: null,
     waitingBot: false,
     pendingPromo: null,
+    botDelayTimer: null,
+    botDelayInterval: null,
+    botDelayToken: 0,
+    skipBotDelay: null,
+    lastUserStep: null,
+    quotaAlertShown: false,
   };
 
   // DOM References
@@ -149,6 +155,19 @@
   const mobClassPill = document.getElementById('mob-class-pill');
   const mobSanTitle = document.getElementById('mob-san-title');
   const mobCoachText = document.getElementById('mob-coach-text');
+  const mobLastUserCritique = document.getElementById('mob-last-user-critique');
+  const mobBotCountdown = document.getElementById('mob-bot-countdown');
+  const mobBotCountdownText = document.getElementById('mob-bot-countdown-text');
+  const mobCountdownFill = document.getElementById('mob-countdown-fill');
+  const botCountdownBar = document.getElementById('bot-countdown-bar');
+  const botCountdownText = document.getElementById('bot-countdown-text');
+  const botCountdownFill = document.getElementById('bot-countdown-fill');
+  const btnSkipBotDelay = document.getElementById('btn-skip-bot-delay');
+  const critiqueFeedWrap = document.getElementById('critique-feed-wrap');
+  const critiqueFeedEl = document.getElementById('critique-feed');
+  const critiqueFeedCount = document.getElementById('critique-feed-count');
+  const quotaGuardBanner = document.getElementById('quota-guard-banner');
+  const quotaGuardText = document.getElementById('quota-guard-text');
   const movesListEl = document.getElementById('moves-list');
   const movesCountEl = document.getElementById('moves-count');
   const evalChartEl = document.getElementById('eval-chart');
@@ -528,6 +547,18 @@
       select_lbl: 'Επιλογή',
       mode_demo: 'Λειτουργία Ανάλυσης & Demo',
       moves_unit: 'ημικινήσεις',
+      quota_title: 'Δικλείδα ασφαλείας Tokens (1/3)',
+      btn_add_own_key: '🔑 Δικό μου Gemini Key',
+      btn_play_now: 'Παίξε τώρα',
+      critique_history: '📜 Ιστορικό Κριτικής (Scroll)',
+      btn_manage_gemini_key: '🔑 Προσωπικό Gemini API Key',
+      gemini_dlg_title: '🔑 Προσωπικό Gemini API Key',
+      gemini_dlg_desc: 'Για προστασία από χρεώσεις, η εφαρμογή σταματά αυτόματα τη χρήση του server Gemini API μόλις ξεπεραστεί το 1/3 του δωρεάν ημερήσιου ορίου και συνεχίζει δωρεάν με τον τοπικό προπονητή & τη βάση PGN.',
+      btn_remove_key: 'Αφαίρεση Key',
+      btn_continue_free: 'Συνέχεια δωρεάν (0 tokens)',
+      btn_save_key: 'Ενεργοποίηση Key',
+      welcome_headline: 'Μάθε από τα λάθη σου.',
+      welcome_tagline: 'Παίξε απέναντι στην καλύτερη εκδοχή του εαυτού σου, εκπαιδεύοντας ένα AI bot με τις παιγμένες παρτίδες σου στο Lichess.',
     },
     en: {
       menu_play_bot: 'Play vs Bot',
@@ -576,6 +607,18 @@
       select_lbl: 'Select',
       mode_demo: 'Analysis & Demo Mode',
       moves_unit: 'plies',
+      quota_title: 'Token Safety Guard (1/3)',
+      btn_add_own_key: '🔑 Use my Gemini Key',
+      btn_play_now: 'Play now',
+      critique_history: '📜 Critique History (Scroll)',
+      btn_manage_gemini_key: '🔑 Personal Gemini API Key',
+      gemini_dlg_title: '🔑 Personal Gemini API Key',
+      gemini_dlg_desc: 'To avoid charges, the server Gemini API pauses automatically at 1/3 of the free daily quota and continues free with the local coach & PGN database.',
+      btn_remove_key: 'Remove Key',
+      btn_continue_free: 'Continue free (0 tokens)',
+      btn_save_key: 'Activate Key',
+      welcome_headline: 'Learn from your mistakes.',
+      welcome_tagline: 'Play against the best version of yourself by training an AI bot on your own Lichess games.',
     },
   };
 
@@ -980,7 +1023,23 @@
       mobClassPill.textContent = moveClassPill.textContent;
       mobSanTitle.textContent = moveSanTitle.textContent;
       mobCoachText.textContent = coachCommentEl.textContent;
+      if (mobLastUserCritique) {
+        const showPrev =
+          state.mode === 'sandbox' &&
+          state.lastUserStep &&
+          state.lastUserStep.ply !== step.ply &&
+          state.lastUserStep.comment;
+        if (showPrev) {
+          const uf = state.lastUserStep.facts;
+          const lbl = uf ? `${uf.move_number}. ${uf.san} (${uf.classification_symbol})` : state.lastUserStep.san;
+          mobLastUserCritique.textContent = `Η κίνησή σου ${lbl}: ${state.lastUserStep.comment}`;
+          mobLastUserCritique.classList.remove('hidden');
+        } else {
+          mobLastUserCritique.classList.add('hidden');
+        }
+      }
     }
+    renderCritiqueFeed();
     pulseCoachCard();
 
     const addChip = (label) => {
@@ -1016,6 +1075,145 @@
         addChip(`🎯 ${lbl}`);
       }
     }
+  }
+
+  function renderCritiqueFeed(autoScroll = false) {
+    if (!critiqueFeedWrap || !critiqueFeedEl) return;
+    const entries = state.steps.filter((s, idx) => idx > 0 && (s.comment || (s.facts && s.facts.classification)));
+    if (!entries.length || state.fairPlayLocked) {
+      critiqueFeedWrap.classList.add('hidden');
+      return;
+    }
+    critiqueFeedWrap.classList.remove('hidden');
+    if (critiqueFeedCount) critiqueFeedCount.textContent = String(entries.length);
+
+    while (critiqueFeedEl.firstChild) critiqueFeedEl.removeChild(critiqueFeedEl.firstChild);
+    for (const st of entries) {
+      const f = st.facts || {};
+      const isBotMove = state.mode === 'sandbox' && f.color && f.color !== state.playerColor;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `critique-item ${isBotMove ? 'is-bot' : 'is-user'}${st.ply === state.currentPly ? ' is-active' : ''}`;
+      btn.setAttribute('role', 'listitem');
+
+      const head = document.createElement('div');
+      head.className = 'critique-item-head';
+      const titleWrap = document.createElement('span');
+      titleWrap.className = 'critique-item-title';
+
+      const pill = document.createElement('span');
+      pill.className = `move-class-pill${f.classification ? ` cls-${f.classification}` : ''}`;
+      pill.textContent = f.classification_symbol || '•';
+      const mvTxt = document.createElement('span');
+      const mvPrefix = f.move_number ? `${f.move_number}${f.color === 'black' ? '...' : '.'} ` : '';
+      mvTxt.textContent = `${mvPrefix}${st.san || ''}${isBotMove ? ` · @${BOT_USERNAME}` : ''}`;
+      titleWrap.append(pill, mvTxt);
+
+      const src = document.createElement('span');
+      src.className = 'muted-hint';
+      src.textContent = st.comment_source === 'gemini' ? 'Gemini' : (f.classification_label_el || '');
+      head.append(titleWrap, src);
+
+      const bodyP = document.createElement('p');
+      bodyP.className = 'critique-item-text';
+      bodyP.textContent = st.comment || (f.eval_diff_cp != null
+        ? `Ήρεμη κίνηση (Δ ${f.eval_diff_cp >= 0 ? '+' : ''}${(f.eval_diff_cp / 100).toFixed(2)})`
+        : '');
+
+      btn.append(head, bodyP);
+      btn.addEventListener('click', () => goToPly(st.ply));
+      critiqueFeedEl.appendChild(btn);
+    }
+    if (autoScroll) {
+      critiqueFeedEl.scrollTop = critiqueFeedEl.scrollHeight;
+    }
+  }
+
+  function applyQuotaBanner(payload) {
+    if (!payload) return;
+    if (payload.quota_guard_triggered) {
+      const msg = payload.quota_message || 'Φτάσαμε στο όριο του 1/3 του δωρεάν Gemini. Εισήγαγε το δικό σου API key για συνέχεια.';
+      if (quotaGuardBanner && quotaGuardText) {
+        quotaGuardText.textContent = msg;
+        quotaGuardBanner.classList.remove('hidden');
+      }
+      if (!state.quotaAlertShown) {
+        state.quotaAlertShown = true;
+        showToast('⚠️ Δικλείδα tokens (1/3): σταμάτησε το server Gemini. Πρόσθεσε δικό σου API key.');
+      }
+    } else if (payload.quota && !payload.quota.guard_triggered && quotaGuardBanner) {
+      quotaGuardBanner.classList.add('hidden');
+    }
+  }
+
+  function cancelPendingBotMove() {
+    state.botDelayToken += 1;
+    if (state.botDelayTimer) {
+      clearTimeout(state.botDelayTimer);
+      state.botDelayTimer = null;
+    }
+    if (state.botDelayInterval) {
+      clearInterval(state.botDelayInterval);
+      state.botDelayInterval = null;
+    }
+    if (state.skipBotDelay) {
+      state.skipBotDelay();
+      state.skipBotDelay = null;
+    }
+    if (botCountdownBar) botCountdownBar.classList.add('hidden');
+    if (mobBotCountdown) mobBotCountdown.classList.add('hidden');
+    state.waitingBot = false;
+  }
+
+  function waitBeforeBotMove(durationMs, token) {
+    return new Promise((resolve) => {
+      const start = Date.now();
+      const finish = () => {
+        if (state.botDelayTimer) {
+          clearTimeout(state.botDelayTimer);
+          state.botDelayTimer = null;
+        }
+        if (state.botDelayInterval) {
+          clearInterval(state.botDelayInterval);
+          state.botDelayInterval = null;
+        }
+        state.skipBotDelay = null;
+        if (botCountdownBar) botCountdownBar.classList.add('hidden');
+        if (mobBotCountdown) mobBotCountdown.classList.add('hidden');
+        resolve(token === state.botDelayToken);
+      };
+
+      state.skipBotDelay = finish;
+      const updateUI = () => {
+        const elapsed = Date.now() - start;
+        const leftMs = Math.max(0, durationMs - elapsed);
+        const leftSec = Math.ceil(leftMs / 1000);
+        const pct = Math.max(0, (leftMs / durationMs) * 100);
+        const msg = currentLang === 'en'
+          ? `⏳ Read your critique — @${BOT_USERNAME} plays in ${leftSec}s…`
+          : `⏳ Διάβασε την κριτική σου — το @${BOT_USERNAME} παίζει σε ${leftSec}s…`;
+        if (botCountdownBar && botCountdownText && botCountdownFill) {
+          botCountdownBar.classList.remove('hidden');
+          botCountdownText.textContent = msg;
+          botCountdownFill.style.inlineSize = `${pct}%`;
+        }
+        if (mobBotCountdown && mobBotCountdownText && mobCountdownFill) {
+          mobBotCountdown.classList.remove('hidden');
+          mobBotCountdownText.textContent = msg;
+          mobCountdownFill.style.inlineSize = `${pct}%`;
+        }
+      };
+
+      updateUI();
+      state.botDelayInterval = setInterval(updateUI, 150);
+      state.botDelayTimer = setTimeout(finish, durationMs);
+    });
+  }
+
+  if (btnSkipBotDelay) {
+    btnSkipBotDelay.addEventListener('click', () => {
+      if (state.skipBotDelay) state.skipBotDelay();
+    });
   }
 
   function renderMovesList() {
@@ -1322,6 +1520,7 @@
       }),
     });
     const analysis = await analysisResp.json();
+    applyQuotaBanner(analysis);
     state.evalWhiteCp = analysis.eval_white_cp || 0;
     state.mateWhite = analysis.mate_white ?? null;
     state.bestMoveUci = analysis.best_move_uci || null;
@@ -1339,12 +1538,14 @@
       comment_source: analysis.comment_source,
     };
     state.steps.push(newStep);
+    state.lastUserStep = newStep;
     state.currentPly = newStep.ply;
     updateEvalBar();
     renderBoard({ ...state.lastMove, captured: capturedByPlayer });
     renderMovesList();
     renderEvalChart();
     renderCoachPanel(newStep);
+    renderCritiqueFeed(true);
     playStepSound(newStep);
 
     if (data.game_over) {
@@ -1352,15 +1553,23 @@
       return;
     }
 
-    // Trigger Personalized Bot reply
+    // Wait 5 seconds before the bot plays so the user can read their move critique!
+    cancelPendingBotMove();
+    const myToken = ++state.botDelayToken;
     state.waitingBot = true;
+    const fenAtTrigger = state.fen;
     try {
-      const botResp = await fetch('/api/demo/bot-move', {
+      const botPromise = fetch('/api/demo/bot-move', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fen: state.fen }),
-      });
-      const botData = await botResp.json();
+        body: JSON.stringify({ fen: fenAtTrigger }),
+      }).then((r) => r.json()).catch(() => null);
+
+      const shouldProceed = await waitBeforeBotMove(5000, myToken);
+      if (!shouldProceed || state.mode !== 'sandbox' || state.fen !== fenAtTrigger) return;
+
+      const botData = await botPromise;
+      if (!botData) return;
       if (botData.uci) {
         const applyResp = await fetch('/api/sandbox/move', {
           method: 'POST',
@@ -1421,17 +1630,19 @@
           renderMovesList();
           renderEvalChart();
           renderCoachPanel(botStep);
+          renderCritiqueFeed(true);
           playStepSound(botStep);
           if (applied.game_over) showToast(`Τέλος παρτίδας: ${applied.result}`);
         }
       }
     } finally {
-      state.waitingBot = false;
+      if (myToken === state.botDelayToken) state.waitingBot = false;
     }
   }
 
   // Helper: cleanly disconnect all live Lichess SSE streams (without logging out the user!)
   function disconnectLiveLichessStreams() {
+    cancelPendingBotMove();
     let hadLive = false;
     if (state.eventSource) {
       state.eventSource.close();
@@ -1485,6 +1696,7 @@
     state.evalWhiteCp = 0;
     state.mateWhite = null;
     state.bestMoveUci = null;
+    state.lastUserStep = null;
     const introComment = data.profile_active
       ? `Casual παρτίδα vs @${BOT_USERNAME} εκπαιδευμένο στις παρτίδες του @${data.clone_style} (${data.profile_summary?.games_analyzed || 0} παρτίδες, ${data.profile_summary?.positions_indexed || 0} θέσεις) + Stockfish Blunder Guard.`
       : `⚠️ Δεν έχει εκπαιδευτεί ακόμα προφίλ! Το @${BOT_USERNAME} παίζει με default engine. Πάτησε «🧬 Εκπαίδευση Bot» (πάνω δεξιά ή από το Recap Feed) για να μάθει τις δικές σου κινήσεις!`;
@@ -1783,6 +1995,7 @@
       showToast(data.error || 'Αποτυχία ανάλυσης PGN.');
       return;
     }
+    applyQuotaBanner(data);
 
     state.mode = 'review';
     state.steps = data.steps || [];
@@ -2268,15 +2481,33 @@
     const profText = h.active_profile
       ? `✅ @${h.active_profile.username} (${h.active_profile.games_analyzed} παρτίδες)`
       : 'Δεν έχει εκπαιδευτεί ακόμα';
+    const qInfo = h.llm_quota;
+    const quotaText = qInfo
+      ? `${qInfo.tokens_24h.toLocaleString()} / ${qInfo.token_guard_limit.toLocaleString()} tok (όριο 1/3) · ${qInfo.requests_24h}/${qInfo.request_guard_limit} κλήσεις`
+      : '—';
+    const llmStatus = h.user_gemini_configured
+      ? `✅ Προσωπικό Gemini Key ενεργό (${h.gemini_model})`
+      : (h.gemini_configured
+          ? (qInfo && qInfo.guard_triggered
+              ? `🛑 Server Key σε παύση (όριο 1/3: ${quotaText})`
+              : `✅ ${h.gemini_model} · ${quotaText}`)
+          : `⚠️ Χωρίς API key (${h.gemini_model} ανενεργό → rule-based EL)`);
     const rows = [
       ['Bot Username', `@${h.bot_username}`],
       ['Stockfish', h.stockfish_available ? `✅ ${h.stockfish_path}` : '⚠️ Δεν βρέθηκε (fallback)'],
       ['User Style Clone', profText],
       ['ONNX Clone Model', h.onnx_loaded ? `✅ ${h.onnx_model_path} (${h.target_username})` : '⚠️ Δεν βρέθηκε (user profile / fallback)'],
-      ['LLM (Gemini)', h.gemini_configured ? `✅ ${h.gemini_model}` : `⚠️ Χωρίς API key (${h.gemini_model} ανενεργό → rule-based EL)`],
+      ['LLM (Gemini)', llmStatus],
       ['Blunder Guard Threshold', `${h.blunder_threshold_cp} centipawns`],
       ['Lichess OAuth2 PKCE', h.authenticated ? '✅ Συνδεδεμένος' : 'Επισκέπτης / Demo'],
     ];
+    const removeKeyBtn = document.getElementById('btn-remove-gemini-key');
+    if (removeKeyBtn) removeKeyBtn.classList.toggle('hidden', !h.user_gemini_configured);
+    if (qInfo && qInfo.guard_triggered && !h.user_gemini_configured && h.gemini_configured) {
+      applyQuotaBanner({ quota_guard_triggered: true, quota: qInfo });
+    } else if (quotaGuardBanner && (!qInfo || !qInfo.guard_triggered || h.user_gemini_configured)) {
+      quotaGuardBanner.classList.add('hidden');
+    }
     for (const [k, v] of rows) {
       const div = document.createElement('div');
       const dt = document.createElement('dt');
@@ -2390,6 +2621,58 @@
     if (skipBtn) {
       skipBtn.addEventListener('click', () => postLoginDlg.close());
     }
+    const welcomeX = document.getElementById('btn-welcome-x');
+    if (welcomeX) {
+      welcomeX.addEventListener('click', () => postLoginDlg.close());
+    }
+  }
+
+  // --- BYO Gemini API Key Dialog ---
+  const geminiDlg = document.getElementById('dialog-gemini-key');
+  const geminiForm = document.getElementById('form-gemini-key');
+  const geminiInput = document.getElementById('input-user-gemini-key');
+  const geminiFeedback = document.getElementById('gemini-key-feedback');
+  const geminiRemoveBtn = document.getElementById('btn-remove-gemini-key');
+  const geminiFreeBtn = document.getElementById('btn-gemini-continue-free');
+
+  if (geminiForm && geminiDlg) {
+    geminiForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const key = (geminiInput?.value || '').trim();
+      if (!key) return;
+      geminiFeedback.textContent = 'Ενεργοποίηση…';
+      try {
+        const resp = await fetch('/api/llm/user-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: key }),
+        });
+        const data = await resp.json();
+        geminiFeedback.textContent = data.message || data.error || '';
+        if (resp.ok && data.ok) {
+          if (geminiInput) geminiInput.value = '';
+          state.quotaAlertShown = false;
+          if (quotaGuardBanner) quotaGuardBanner.classList.add('hidden');
+          if (geminiRemoveBtn) geminiRemoveBtn.classList.remove('hidden');
+          showToast('🔑 Το προσωπικό σου Gemini API key ενεργοποιήθηκε!');
+          loadHealth();
+          setTimeout(() => geminiDlg.close(), 500);
+        }
+      } catch {
+        geminiFeedback.textContent = 'Σφάλμα σύνδεσης.';
+      }
+    });
+  }
+  if (geminiRemoveBtn) {
+    geminiRemoveBtn.addEventListener('click', async () => {
+      await fetch('/api/llm/user-key', { method: 'DELETE' });
+      geminiFeedback.textContent = 'Αφαιρέθηκε το προσωπικό key.';
+      geminiRemoveBtn.classList.add('hidden');
+      loadHealth();
+    });
+  }
+  if (geminiFreeBtn && geminiDlg) {
+    geminiFreeBtn.addEventListener('click', () => geminiDlg.close());
   }
 
   // --- Interactive AI Coach Chat (grounded in Stockfish 19 + Gemini / Rule-based) ---
@@ -2436,6 +2719,7 @@
         }),
       });
       const data = await resp.json();
+      applyQuotaBanner(data);
       if (resp.ok && data.reply) {
         appendChatBubble('assistant', data.reply);
         chatHistory.push({ role: 'assistant', text: data.reply });

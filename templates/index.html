@@ -170,13 +170,20 @@
         <button type="button" class="btn btn-danger-outline hidden" id="btn-resign" data-i18n="btn_resign">Παραίτηση</button>
       </div>
 
-      <!-- Compact inline AI commentary strip for Mobile / Tablet (board + AI text on SAME screen!) -->
+      <!-- Compact inline AI commentary strip for Mobile / Tablet (board + scrollable AI critique on SAME screen!) -->
       <div class="mobile-coach-strip hidden" id="mobile-coach-strip" role="status" aria-live="polite">
         <div class="mobile-coach-head">
           <span class="move-class-pill" id="mob-class-pill">Έτοιμο</span>
           <strong id="mob-san-title">—</strong>
         </div>
-        <p id="mob-coach-text"></p>
+        <div class="bot-countdown-bar hidden" id="mob-bot-countdown">
+          <span id="mob-bot-countdown-text"></span>
+          <div class="countdown-track"><div class="countdown-fill" id="mob-countdown-fill"></div></div>
+        </div>
+        <div class="mobile-coach-scroll">
+          <p id="mob-coach-text"></p>
+          <p id="mob-last-user-critique" class="mob-user-critique hidden"></p>
+        </div>
       </div>
     </section>
 
@@ -203,6 +210,24 @@
         </div>
 
         <div id="coach-content">
+          <div class="quota-guard-banner hidden" id="quota-guard-banner" role="alert">
+            <div class="quota-guard-copy">
+              <strong>⚠️ <span data-i18n="quota_title">Δικλείδα ασφαλείας Tokens (1/3)</span></strong>
+              <p id="quota-guard-text"></p>
+            </div>
+            <button type="button" class="btn btn-accent btn-sm" id="btn-open-gemini-key" command="show-modal" commandfor="dialog-gemini-key" data-i18n="btn_add_own_key">
+              🔑 Δικό μου Gemini Key
+            </button>
+          </div>
+
+          <div class="bot-countdown-bar hidden" id="bot-countdown-bar" role="status" aria-live="polite">
+            <div class="bot-countdown-row">
+              <span id="bot-countdown-text">⏳ Διάβασε την κριτική σου…</span>
+              <button type="button" class="btn btn-subtle btn-xs" id="btn-skip-bot-delay" data-i18n="btn_play_now">Παίξε τώρα</button>
+            </div>
+            <div class="countdown-track"><div class="countdown-fill" id="bot-countdown-fill"></div></div>
+          </div>
+
           <div class="coach-card" id="coach-card">
             <div class="coach-card-header">
               <div class="move-badge-wrap">
@@ -222,6 +247,15 @@
             </p>
             <div class="facts-grid" id="facts-grid"></div>
           </div>
+
+          <!-- Scrollable Critique History (keeps user's & bot's critiques visible after bot replies) -->
+          <section class="critique-feed-wrap hidden" id="critique-feed-wrap" aria-label="Ιστορικό κριτικής κινήσεων">
+            <div class="section-mini-title">
+              <span data-i18n="critique_history">📜 Ιστορικό Κριτικής (Scroll)</span>
+              <span class="muted-hint" id="critique-feed-count">0</span>
+            </div>
+            <div class="critique-feed" id="critique-feed" role="list"></div>
+          </section>
 
           <div class="summary-strip hidden" id="review-summary-strip" aria-label="Στατιστικά ακρίβειας παρτίδας">
             <div class="summary-box">
@@ -439,11 +473,46 @@
         <p class="dialog-feedback" id="train-profile-status" role="status" aria-live="polite"></p>
         <div id="active-profile-card" class="active-profile-card hidden"></div>
       </section>
-      <div class="dialog-actions">
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-accent" id="btn-settings-gemini-key" command="show-modal" commandfor="dialog-gemini-key" data-i18n="btn_manage_gemini_key">🔑 Προσωπικό Gemini API Key</button>
+          <form method="dialog">
+            <button type="submit" class="btn btn-subtle">Κλείσιμο</button>
+          </form>
+        </div>
+      </div>
+    </dialog>
+
+  <!-- BYO Gemini API Key Dialog (shown when server hits 1/3 free-tier safety guard or from Settings) -->
+  <dialog id="dialog-gemini-key" closedby="any" aria-labelledby="gemini-key-title">
+    <div class="dialog-inner dialog-compact-wide">
+      <div class="dialog-header">
+        <h1 id="gemini-key-title" data-i18n="gemini_dlg_title">🔑 Προσωπικό Gemini API Key</h1>
         <form method="dialog">
-          <button type="submit" class="btn btn-subtle">Κλείσιμο</button>
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
         </form>
       </div>
+      <p class="dialog-lead" id="gemini-dlg-desc" data-i18n="gemini_dlg_desc">
+        Για προστασία από χρεώσεις, η εφαρμογή σταματά αυτόματα τη χρήση του server Gemini API μόλις ξεπεραστεί το <strong>1/3 του δωρεάν ημερήσιου ορίου</strong> και συνεχίζει δωρεάν με τον τοπικό προπονητή &amp; τη βάση PGN.
+      </p>
+      <div class="gemini-account-note">
+        <strong>ℹ️ Σύνδεση με λογαριασμό Gemini vs API Key</strong>
+        <p>Η απευθείας σύνδεση OAuth με προσωπικό λογαριασμό Google/Gemini απαιτεί εγκεκριμένη εφαρμογή Google Cloud &amp; consent screen. Η πιο άμεση και ασφαλής εναλλακτική είναι να βγάλεις ένα <strong>δωρεάν Gemini API Key</strong> από το Google AI Studio (σε 15 δευτερόλεπτα) και να το εισάγεις παρακάτω. Το κλειδί κρατιέται <em>μόνο στη μνήμη του server για τη δική σου συνεδρία</em> — δεν αποθηκεύεται σε βάση ή αρχείο.</p>
+        <a class="btn btn-subtle btn-sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+          ↗ Απόκτηση δωρεάν API Key (Google AI Studio)
+        </a>
+      </div>
+      <form id="form-gemini-key" class="stack-form">
+        <label>
+          <span>Gemini API Key</span>
+          <input type="password" id="input-user-gemini-key" placeholder="AIza..." autocomplete="off" required>
+        </label>
+        <p class="dialog-feedback" id="gemini-key-feedback" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-danger-outline hidden" id="btn-remove-gemini-key" data-i18n="btn_remove_key">Αφαίρεση Key</button>
+          <button type="button" class="btn btn-subtle" id="btn-gemini-continue-free" data-i18n="btn_continue_free">Συνέχεια δωρεάν (0 tokens)</button>
+          <button type="submit" class="btn btn-primary" data-i18n="btn_save_key">Ενεργοποίηση Key</button>
+        </div>
+      </form>
     </div>
   </dialog>
 
@@ -475,17 +544,20 @@
     </ul>
   </div>
 
-  <!-- Post-Login Onboarding Modal: Train personalized AI Bot immediately after Lichess login -->
+  <!-- Post-Login Onboarding Modal: Impressive Welcome + Train personalized AI Bot -->
   <dialog id="dialog-post-login-train" closedby="any" aria-labelledby="post-login-title">
-    <div class="dialog-inner">
-      <div class="dialog-header">
-        <h1 id="post-login-title">🎉 Καλώς ήρθες, @{{ user.username if user else '' }}!</h1>
-        <form method="dialog">
-          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
-        </form>
+    <div class="dialog-inner dialog-welcome">
+      <div class="welcome-hero">
+        <button type="button" class="btn btn-icon welcome-close" id="btn-welcome-x" aria-label="Κλείσιμο">✕</button>
+        <div class="welcome-crest" aria-hidden="true">♞</div>
+        <span class="welcome-user-pill">✓ @{{ user.username if user else '' }} · Lichess Connected</span>
+        <h1 id="post-login-title" class="welcome-headline" data-i18n="welcome_headline">Μάθε από τα λάθη σου.</h1>
+        <p class="welcome-tagline" data-i18n="welcome_tagline">
+          Παίξε απέναντι στην καλύτερη εκδοχή του εαυτού σου, εκπαιδεύοντας ένα AI bot με τις παιγμένες παρτίδες σου στο Lichess.
+        </p>
       </div>
-      <p class="dialog-lead">
-        Εκπαίδευσε το <strong>προσωπικό σου AI Bot</strong> πάνω στις δικές σου παρτίδες στο Lichess — είτε από τις πιο πρόσφατες είτε από <strong>συγκεκριμένες παρτίδες (IDs / PGN)</strong>. Μπορείς επίσης να τικάρεις παρτίδες στο <em>Recap Feed</em>.
+      <p class="dialog-lead" style="margin-block-start:0.85rem">
+        Επίλεξε αν θέλεις να εκπαιδευτεί από τις πρόσφατες παρτίδες σου ή από <strong>συγκεκριμένες παρτίδες (IDs / PGN)</strong>. Μπορείς επίσης να τικάρεις παρτίδες στο <em>Recap Feed</em>.
       </p>
       <form id="form-post-login-train" class="stack-form">
         <div class="train-mode-box">

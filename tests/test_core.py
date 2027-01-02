@@ -290,6 +290,69 @@ class TestPlayerStyleProfile(unittest.TestCase):
         finally:
             app.extensions["cleanup"]()
 
+    def test_llm_quota_guard_and_user_key_endpoints(self) -> None:
+        import os
+        import tempfile
+        from usage_stats import get_llm_quota_status, log_llm_usage
+        from hybrid_coach_app import create_app
+
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "stats.db"
+            prev_tok = os.environ.get("GEMINI_FREE_DAILY_TOKEN_LIMIT")
+            prev_req = os.environ.get("GEMINI_FREE_DAILY_REQUEST_LIMIT")
+            os.environ["GEMINI_FREE_DAILY_TOKEN_LIMIT"] = "900"
+            os.environ["GEMINI_FREE_DAILY_REQUEST_LIMIT"] = "30"
+            try:
+                log_llm_usage("u1", "gemini-2.5-flash", {"total_tokens": 200}, is_user_key=False, db_path=db)
+                q1 = get_llm_quota_status(db_path=db)
+                self.assertFalse(q1["guard_triggered"])
+                self.assertEqual(q1["token_guard_limit"], 300)  # 1/3 of 900
+
+                # User BYO key usage must NOT count toward server 1/3 guard
+                log_llm_usage("u1", "gemini-2.5-flash", {"total_tokens": 500}, is_user_key=True, db_path=db)
+                q2 = get_llm_quota_status(db_path=db)
+                self.assertFalse(q2["guard_triggered"])
+
+                # Crossing 1/3 with server key triggers guard
+                log_llm_usage("u2", "gemini-2.5-flash", {"total_tokens": 150}, is_user_key=False, db_path=db)
+                q3 = get_llm_quota_status(db_path=db)
+                self.assertTrue(q3["guard_triggered"])
+                self.assertEqual(q3["reason"], "tokens")
+            finally:
+                if prev_tok is None:
+                    os.environ.pop("GEMINI_FREE_DAILY_TOKEN_LIMIT", None)
+                else:
+                    os.environ["GEMINI_FREE_DAILY_TOKEN_LIMIT"] = prev_tok
+                if prev_req is None:
+                    os.environ.pop("GEMINI_FREE_DAILY_REQUEST_LIMIT", None)
+                else:
+                    os.environ["GEMINI_FREE_DAILY_REQUEST_LIMIT"] = prev_req
+
+        app = create_app()
+        app.config["TESTING"] = True
+        try:
+            client = app.test_client()
+            r0 = client.get("/api/llm/quota")
+            self.assertEqual(r0.status_code, 200)
+            self.assertFalse(r0.get_json()["has_user_key"])
+
+            r_bad = client.post("/api/llm/user-key", json={"api_key": "short"})
+            self.assertEqual(r_bad.status_code, 400)
+
+            r_set = client.post("/api/llm/user-key", json={"api_key": "AIzaSyTestFakeKeyValueForUnitTestOnly12345"})
+            self.assertEqual(r_set.status_code, 200)
+            self.assertTrue(r_set.get_json()["has_user_key"])
+
+            r_chk = client.get("/api/llm/quota")
+            self.assertTrue(r_chk.get_json()["has_user_key"])
+            self.assertEqual(r_chk.get_json()["active_mode"], "user_key")
+
+            r_del = client.delete("/api/llm/user-key")
+            self.assertEqual(r_del.status_code, 200)
+            self.assertFalse(r_del.get_json()["has_user_key"])
+        finally:
+            app.extensions["cleanup"]()
+
 
 def tearDownModule() -> None:
     import hybrid_coach_app

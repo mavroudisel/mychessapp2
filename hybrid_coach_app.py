@@ -57,7 +57,7 @@ from player_style import (
     summarize_profile,
 )
 from tactical_detector import detect_game_phase, extract_tactical_facts, find_hanging_pieces, line_uci_to_san
-from usage_stats import get_stats_summary, log_event, log_llm_usage
+from usage_stats import get_llm_quota_status, get_stats_summary, log_event, log_llm_usage
 
 load_dotenv()
 
@@ -618,6 +618,77 @@ def create_app() -> Flask:
             ]
         )
 
+    # In-memory BYO Gemini API key store (never written to disk, logs, or client cookies)
+    user_gemini_keys: dict[str, str] = {}
+    user_gemini_lock = threading.Lock()
+
+    def _get_session_gemini_key() -> str:
+        kid = session.get("gemini_key_id")
+        if not kid:
+            return ""
+        with user_gemini_lock:
+            return user_gemini_keys.get(kid, "")
+
+    def _resolve_gemini_key_and_guard() -> tuple[str, bool, dict[str, Any]]:
+        """Return (api_key, is_user_key, quota_status). Stops server key at 1/3 free-tier cap."""
+        quota = get_llm_quota_status()
+        user_key = _get_session_gemini_key()
+        if user_key:
+            return user_key, True, quota
+        server_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not server_key:
+            return "", False, quota
+        if quota["guard_triggered"]:
+            return "", False, quota
+        return server_key, False, quota
+
+    def _quota_warning_message(quota: dict[str, Any]) -> str:
+        return (
+            f"Δικλείδα ασφαλείας tokens: φτάσαμε στο όριο του 1/3 του δωρεάν ημερήσιου Gemini "
+            f"({quota['tokens_24h']:,}/{quota['token_guard_limit']:,} tokens, "
+            f"{quota['requests_24h']}/{quota['request_guard_limit']} κλήσεις). "
+            "Το server Gemini απενεργοποιήθηκε αυτόματα για να αποφευχθεί χρέωση. "
+            "Εισήγαγε το δικό σου δωρεάν Gemini API key για να συνεχίσεις με AI σχολιασμό."
+        )
+
+    @app.route("/api/llm/quota")
+    def api_llm_quota() -> Response:
+        quota = get_llm_quota_status()
+        has_user_key = bool(_get_session_gemini_key())
+        server_configured = bool(os.getenv("GEMINI_API_KEY", "").strip())
+        return jsonify(
+            {
+                "quota": quota,
+                "has_user_key": has_user_key,
+                "server_key_configured": server_configured,
+                "active_mode": "user_key"
+                if has_user_key
+                else ("server_key" if (server_configured and not quota["guard_triggered"]) else "rule_based"),
+                "message": _quota_warning_message(quota) if (quota["guard_triggered"] and not has_user_key) else None,
+            }
+        )
+
+    @app.route("/api/llm/user-key", methods=["POST"])
+    def api_llm_set_user_key() -> Response:
+        data = request.get_json(silent=True) or {}
+        raw_key = str(data.get("api_key") or "").strip()
+        if len(raw_key) < 20 or " " in raw_key:
+            return jsonify({"error": "Μη έγκυρη μορφή Gemini API key (πρέπει να ξεκινά συνήθως με AIza...)."}), 400
+        kid = session.get("gemini_key_id") or secrets.token_urlsafe(16)
+        session["gemini_key_id"] = kid
+        with user_gemini_lock:
+            user_gemini_keys[kid] = raw_key
+        _track("set_user_gemini_key", "byo_key")
+        return jsonify({"ok": True, "has_user_key": True, "message": "Το προσωπικό σου Gemini API key ενεργοποιήθηκε (μόνο στη μνήμη για την τρέχουσα συνεδρία)."})
+
+    @app.route("/api/llm/user-key", methods=["DELETE"])
+    def api_llm_clear_user_key() -> Response:
+        kid = session.pop("gemini_key_id", None)
+        if kid:
+            with user_gemini_lock:
+                user_gemini_keys.pop(kid, None)
+        return jsonify({"ok": True, "has_user_key": False, "message": "Το προσωπικό Gemini API key αφαιρέθηκε."})
+
     @app.route("/api/health")
     def api_health() -> Response:
         sf_name = None
@@ -637,6 +708,8 @@ def create_app() -> Flask:
                 "onnx_loaded": bot_engine.has_onnx,
                 "onnx_model_path": str(bot_engine.model_path),
                 "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+                "user_gemini_configured": bool(_get_session_gemini_key()),
+                "llm_quota": get_llm_quota_status(),
                 "gemini_model": os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
                 "blunder_threshold_cp": BLUNDER_THRESHOLD_CP,
                 "oauth_client_id": LICHESS_CLIENT_ID,
@@ -1466,17 +1539,29 @@ def create_app() -> Flask:
                     odb_hit = lookup_opening_position(board_before)
                     if odb_hit:
                         facts["opening_db"] = odb_hit
+                    resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
+                    quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
                     coach = (
-                        generate_coach_comment(facts)
+                        generate_coach_comment(facts, api_key=resolved_key)
                         if use_llm
                         else {"comment": None, "source": "skipped", "skipped": True, "usage": None, "model": ""}
                     )
                     if coach.get("usage"):
                         uid, _ = _current_user_key()
-                        log_llm_usage(uid, coach.get("model", "gemini"), coach["usage"], kind="comment")
+                        log_llm_usage(
+                            uid,
+                            coach.get("model", "gemini"),
+                            coach["usage"],
+                            kind="comment",
+                            is_user_key=is_user_key,
+                        )
                     response["facts"] = facts
                     response["comment"] = coach["comment"]
                     response["comment_source"] = coach["source"]
+                    response["quota"] = quota
+                    if quota_blocked:
+                        response["quota_guard_triggered"] = True
+                        response["quota_message"] = _quota_warning_message(quota)
             except ValueError:
                 pass
 
@@ -1536,19 +1621,36 @@ def create_app() -> Flask:
             "engine": sf.get("engine"),
         }
 
-        res = generate_chat_reply(user_message=user_msg, context=context, history=history, lang=lang)
+        resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
+        quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
+        res = generate_chat_reply(
+            user_message=user_msg,
+            context=context,
+            history=history,
+            lang=lang,
+            api_key=resolved_key,
+        )
         if res.get("usage"):
             uid, _ = _current_user_key()
-            log_llm_usage(uid, res.get("model", "gemini"), res["usage"], kind="chat")
+            log_llm_usage(
+                uid,
+                res.get("model", "gemini"),
+                res["usage"],
+                kind="chat",
+                is_user_key=is_user_key,
+            )
         _track("coach_chat", f"{res['source']}:{lang}")
-        return jsonify(
-            {
-                "reply": res["reply"],
-                "source": res["source"],
-                "usage": res.get("usage"),
-                "best_move_san": best_san,
-            }
-        )
+        payload_out: dict[str, Any] = {
+            "reply": res["reply"],
+            "source": res["source"],
+            "usage": res.get("usage"),
+            "best_move_san": best_san,
+            "quota": quota,
+        }
+        if quota_blocked:
+            payload_out["quota_guard_triggered"] = True
+            payload_out["quota_message"] = _quota_warning_message(quota)
+        return jsonify(payload_out)
 
     @app.route("/api/review-game", methods=["POST"])
     def api_review_game() -> Response:
@@ -1645,6 +1747,8 @@ def create_app() -> Flask:
         acc_lists: dict[str, list[float]] = {"white": [], "black": []}
         move_totals = {"white": 0, "black": 0}
         llm_calls_used = 0
+        resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
+        quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
 
         for idx, move in enumerate(moves, start=1):
             board_before = board.copy()
@@ -1683,17 +1787,28 @@ def create_app() -> Flask:
             facts["move_accuracy"] = mv_acc
 
             # Limit remote Gemini calls during batch review so response stays fast
-            allow_gemini = use_llm and cls in ("blunder", "mistake", "inaccuracy") and llm_calls_used < 6
+            allow_gemini = (
+                use_llm
+                and bool(resolved_key)
+                and cls in ("blunder", "mistake", "inaccuracy")
+                and llm_calls_used < 6
+            )
             coach = generate_coach_comment(
                 facts,
-                api_key=None if allow_gemini else "",
+                api_key=resolved_key if allow_gemini else "",
                 force=False,
             )
             if coach["source"] == "gemini":
                 llm_calls_used += 1
                 if coach.get("usage"):
                     uid, _ = _current_user_key()
-                    log_llm_usage(uid, coach.get("model", "gemini"), coach["usage"], kind="review")
+                    log_llm_usage(
+                        uid,
+                        coach.get("model", "gemini"),
+                        coach["usage"],
+                        kind="review",
+                        is_user_key=is_user_key,
+                    )
 
             steps.append(
                 {
@@ -1727,6 +1842,9 @@ def create_app() -> Flask:
                 "headers": dict(game.headers),
                 "engine": prev_eval["engine"],
                 "steps": steps,
+                "quota": quota,
+                "quota_guard_triggered": quota_blocked,
+                "quota_message": _quota_warning_message(quota) if quota_blocked else None,
                 "summary": {
                     "white_accuracy": _accuracy("white"),
                     "black_accuracy": _accuracy("black"),
