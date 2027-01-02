@@ -558,6 +558,7 @@ def create_app() -> Flask:
             "winner": item.get("winner"),
             "opening": opening,
             "date": date_str,
+            "created_at_ms": int(item.get("createdAt") or created_ms or 0) or None,
             "pgn": pgn_text,
             "moves": moves_san,
             "source": "lichess",
@@ -1581,16 +1582,20 @@ def create_app() -> Flask:
             return jsonify({"games": enriched_demo, "source": "demo", "username": username or "vas_player"})
 
         try:
-            max_games = min(20, max(1, int(request.args.get("max", 8))))
+            max_games = min(50, max(1, int(request.args.get("max", 12))))
+            params: dict[str, Any] = {
+                "max": max_games,
+                "pgnInJson": "true",
+                "moves": "true",
+                "opening": "true",
+                "perfType": "ultraBullet,bullet,blitz,rapid,classical",
+            }
+            until_raw = (request.args.get("until") or "").strip()
+            if until_raw.isdigit():
+                params["until"] = int(until_raw)
             resp = requests.get(
                 f"{LICHESS_API}/api/games/user/{username}",
-                params={
-                    "max": max_games,
-                    "pgnInJson": "true",
-                    "moves": "true",
-                    "opening": "true",
-                    "perfType": "ultraBullet,bullet,blitz,rapid,classical",
-                },
+                params=params,
                 headers={
                     **_lichess_headers(),
                     "Accept": "application/x-ndjson",
@@ -1598,19 +1603,29 @@ def create_app() -> Flask:
                 timeout=20,
             )
             if resp.status_code != 200:
-                return jsonify({"games": enriched_demo, "source": "demo_fallback", "username": username})
+                return jsonify({"games": enriched_demo, "source": "demo_fallback", "username": username, "has_more": False})
 
             games: list[dict[str, Any]] = []
             for line in resp.text.splitlines():
                 if not line.strip():
                     continue
                 games.append(_enrich_game_card(_format_lichess_game(json.loads(line), username)))
-            if not games:
-                return jsonify({"games": enriched_demo, "source": "demo_empty", "username": username})
-            return jsonify({"games": games, "source": "lichess", "username": username})
+            if not games and not until_raw:
+                return jsonify({"games": enriched_demo, "source": "demo_empty", "username": username, "has_more": False})
+            ts_list = [int(g["created_at_ms"]) for g in games if g.get("created_at_ms")]
+            next_until = (min(ts_list) - 1) if ts_list else None
+            return jsonify(
+                {
+                    "games": games,
+                    "source": "lichess",
+                    "username": username,
+                    "has_more": len(games) >= max_games and next_until is not None,
+                    "next_until": next_until,
+                }
+            )
         except Exception as exc:
             logger.warning("Failed to fetch recap for %s: %s", username, exc)
-            return jsonify({"games": enriched_demo, "source": "demo_fallback", "username": username})
+            return jsonify({"games": enriched_demo, "source": "demo_fallback", "username": username, "has_more": False})
 
     # --- 3-Tier AI Coach Analysis (with strict Fair Play enforcement) ---
 

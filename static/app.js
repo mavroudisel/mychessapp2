@@ -740,6 +740,7 @@
       chart_hint: 'Κλικ σε κίνηση για άλμα',
       game_moves: 'Κινήσεις Παρτίδας',
       btn_load: 'Φόρτωση',
+      btn_load_more: '↓ Περισσότερες παρτίδες',
       btn_clear: 'Καθαρισμός',
       btn_train_selected: 'Εκπαίδευση Bot από επιλεγμένες',
       pairing_title: 'Pair with real player',
@@ -821,6 +822,7 @@
       chart_hint: 'Click to jump to move',
       game_moves: 'Game Moves',
       btn_load: 'Load',
+      btn_load_more: '↓ Load more games',
       btn_clear: 'Clear',
       btn_train_selected: 'Train Bot from selected',
       pairing_title: 'Pair with real player',
@@ -2588,11 +2590,30 @@
     });
   }
 
-  async function loadRecapFeed(username = '') {
-    const q = username ? `?username=${encodeURIComponent(username)}` : '';
-    const resp = await fetch(`/api/games/recap${q}`);
+  const recapLoadMoreBtn = document.getElementById('btn-recap-load-more');
+  const recapLoadedKeys = new Set();
+  let recapCurrentUsername = '';
+  let recapNextUntil = null;
+
+  async function loadRecapFeed(username = '', opts = {}) {
+    const append = Boolean(opts.append);
+    const params = new URLSearchParams();
+    if (username) params.set('username', username);
+    params.set('max', '12');
+    if (append && recapNextUntil) params.set('until', String(recapNextUntil));
+    if (append && recapLoadMoreBtn) {
+      recapLoadMoreBtn.disabled = true;
+      recapLoadMoreBtn.textContent = currentLang === 'en' ? 'Loading…' : 'Φόρτωση…';
+    }
+    const resp = await fetch(`/api/games/recap?${params.toString()}`);
     const data = await resp.json();
-    while (recapGrid.firstChild) recapGrid.removeChild(recapGrid.firstChild);
+
+    if (!append) {
+      while (recapGrid.firstChild) recapGrid.removeChild(recapGrid.firstChild);
+      recapLoadedKeys.clear();
+      recapCurrentUsername = data.username || username || '';
+    }
+    recapNextUntil = data.next_until || null;
 
     recapSourceNote.textContent =
       data.source === 'lichess'
@@ -2600,9 +2621,11 @@
         : 'Ενδεικτικές παρτίδες Demo (τίκαρε όσες θέλεις για εκπαίδευση bot ή βάλε Lichess username).';
 
     for (const [idx, g] of (data.games || []).entries()) {
-      const card = document.createElement('article');
-      card.style.animationDelay = `${Math.min(idx * 45, 320)}ms`;
       const gKey = g.id || `${g.white}-${g.black}-${g.date}`;
+      if (recapLoadedKeys.has(gKey)) continue;
+      recapLoadedKeys.add(gKey);
+      const card = document.createElement('article');
+      card.style.animationDelay = `${Math.min(idx * 35, 280)}ms`;
       card.className = `recap-card${selectedRecapGames.has(gKey) ? ' is-selected' : ''}`;
 
       // Left: graphical mini chessboard thumbnail of final position (oriented to viewer's color)
@@ -2714,6 +2737,19 @@
       card.appendChild(bodyCol);
       recapGrid.appendChild(card);
     }
+
+    if (recapLoadMoreBtn) {
+      const canMore = data.source === 'lichess' && Boolean(data.has_more) && Boolean(recapNextUntil);
+      recapLoadMoreBtn.classList.toggle('hidden', !canMore);
+      recapLoadMoreBtn.disabled = false;
+      recapLoadMoreBtn.textContent = t('btn_load_more');
+    }
+  }
+
+  if (recapLoadMoreBtn) {
+    recapLoadMoreBtn.addEventListener('click', () => {
+      if (recapNextUntil) loadRecapFeed(recapCurrentUsername, { append: true });
+    });
   }
 
   document.getElementById('recap-search-form').addEventListener('submit', (e) => {
