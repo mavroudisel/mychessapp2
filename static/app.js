@@ -327,50 +327,234 @@
     setTimeout(() => rip.remove(), 820);
   }
 
-  function triggerCaptureVanish(sq, capturedSymbol) {
-    if (!sq || !capturedSymbol || prefersReducedMotion()) return;
+  function triggerCaptureVanish(sq, capturedSymbol, attackerFromSq = null) {
+    if (!sq || !capturedSymbol || prefersReducedMotion() || !boardFrameEl) return;
     const btn = boardEl.querySelector(`[data-square="${sq}"]`);
     if (!btn) return;
+    const frameRect = boardFrameEl.getBoundingClientRect();
+    const toRect = btn.getBoundingClientRect();
+    const sqW = toRect.width;
+    const sqH = toRect.height;
 
-    // 1. Captured piece ghost lifts, spins, shrinks, and fades out clearly (780ms)
-    const ghost = document.createElement('span');
-    ghost.className = 'fx-captured-ghost';
-    ghost.appendChild(createPieceSvg(capturedSymbol));
-    btn.appendChild(ghost);
-    if (typeof ghost.animate === 'function') {
-      ghost.animate(
-        [
-          { transform: 'scale(1.12) rotate(0deg) translateY(0px)', opacity: 1, offset: 0 },
-          { transform: 'scale(1.0) rotate(12deg) translateY(-4px)', opacity: 0.9, offset: 0.35 },
-          { transform: 'scale(0.14) rotate(36deg) translateY(-16px)', opacity: 0, offset: 1 },
-        ],
-        { duration: 780, easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)', fill: 'forwards' }
-      );
+    // Direction of knockback: opposite to attacker's travel vector (feels physically real!)
+    let dirX = 1;
+    let dirY = -0.8;
+    if (attackerFromSq) {
+      const fromEl = boardEl.querySelector(`[data-square="${attackerFromSq}"]`);
+      if (fromEl) {
+        const fr = fromEl.getBoundingClientRect();
+        const vx = toRect.left - fr.left;
+        const vy = toRect.top - fr.top;
+        const len = Math.hypot(vx, vy) || 1;
+        dirX = vx / len;
+        dirY = vy / len;
+      }
     }
-    setTimeout(() => ghost.remove(), 840);
 
-    // 2. Crisp shard burst radiating outward (720-940ms)
+    const baseLeft = toRect.left - frameRect.left;
+    const baseTop = toRect.top - frameRect.top;
+
+    // 1. Detached ground shadow beneath knocked-away captured piece
+    const sh = document.createElement('span');
+    sh.className = 'ttt-flying-shadow';
+    sh.style.left = `${baseLeft}px`;
+    sh.style.top = `${baseTop}px`;
+    sh.style.width = `${sqW}px`;
+    sh.style.height = `${sqH}px`;
+    sh.appendChild(createPieceSvg(capturedSymbol));
+    boardFrameEl.appendChild(sh);
+    sh.animate(
+      [
+        { transform: 'translate(4px, 6px) scale(0.96)', opacity: 0.38 },
+        { transform: `translate(${(dirX * sqW * 0.95 + 16).toFixed(0)}px, ${(dirY * sqH * 0.65 + 22).toFixed(0)}px) scale(0.65)`, opacity: 0.2 },
+        { transform: `translate(${(dirX * sqW * 1.45 + 24).toFixed(0)}px, ${(dirY * sqH * 0.9 + 28).toFixed(0)}px) scale(0.28)`, opacity: 0 },
+      ],
+      { duration: 760, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'forwards' }
+    );
+    setTimeout(() => sh.remove(), 800);
+
+    // 2. Knocked-away piece tumbles/spins through the air in a crisp arc!
+    const ghost = document.createElement('span');
+    ghost.className = 'ttt-flying-piece';
+    ghost.style.left = `${baseLeft}px`;
+    ghost.style.top = `${baseTop}px`;
+    ghost.style.width = `${sqW}px`;
+    ghost.style.height = `${sqH}px`;
+    ghost.appendChild(createPieceSvg(capturedSymbol));
+    boardFrameEl.appendChild(ghost);
+    const spinDeg = (dirX >= 0 ? 1 : -1) * 195;
+    ghost.animate(
+      [
+        { transform: 'translate(0px, 0px) scale(1.06) rotate(0deg)', opacity: 1, offset: 0 },
+        { transform: `translate(${(dirX * sqW * 0.65).toFixed(0)}px, ${(dirY * sqH * 0.45 - 22).toFixed(0)}px) scale(1.22) rotate(${(spinDeg * 0.45).toFixed(0)}deg)`, opacity: 0.96, offset: 0.35 },
+        { transform: `translate(${(dirX * sqW * 1.45).toFixed(0)}px, ${(dirY * sqH * 0.85 - 6).toFixed(0)}px) scale(0.26) rotate(${spinDeg}deg)`, opacity: 0, offset: 1 },
+      ],
+      { duration: 760, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'forwards' }
+    );
+    setTimeout(() => ghost.remove(), 800);
+
+    // 3. Crisp shockwave dust ring & outward shards
+    const ring = document.createElement('span');
+    ring.className = 'fx-dust-ring';
+    btn.appendChild(ring);
+    ring.animate(
+      [
+        { transform: 'scale(0.35)', opacity: 0.92 },
+        { transform: 'scale(1.55)', opacity: 0 },
+      ],
+      { duration: 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+    );
+    setTimeout(() => ring.remove(), 500);
+
     const isWhite = capturedSymbol === capturedSymbol.toUpperCase();
-    const shardColor = isWhite ? '#f8fafc' : '#334155';
+    const shardColor = isWhite ? '#f8fafc' : '#2e2a45';
     for (let i = 0; i < 12; i++) {
       const s = document.createElement('span');
       s.className = 'fx-capture-shard';
       s.style.background = shardColor;
       s.style.insetInlineStart = '50%';
       s.style.insetBlockStart = '50%';
-      s.style.border = '1px solid rgba(30,227,160,0.8)';
+      s.style.border = '1.5px solid #3fc4c1';
       btn.appendChild(s);
-      const ang = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
-      const dist = 26 + Math.random() * 34;
+      const ang = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.28;
+      const dist = 28 + Math.random() * 38;
       s.animate(
         [
-          { transform: 'translate(-50%, -50%) scale(1.15)', opacity: 1, offset: 0 },
-          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist * 0.65).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist * 0.65).toFixed(0)}px)) scale(0.9)`, opacity: 0.85, offset: 0.45 },
-          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist).toFixed(0)}px)) scale(0.15)`, opacity: 0, offset: 1 },
+          { transform: 'translate(-50%, -50%) scale(1.1)', opacity: 1, offset: 0 },
+          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist * 0.65).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist * 0.65).toFixed(0)}px)) scale(0.85)`, opacity: 0.82, offset: 0.48 },
+          { transform: `translate(calc(-50% + ${(Math.cos(ang) * dist).toFixed(0)}px), calc(-50% + ${(Math.sin(ang) * dist).toFixed(0)}px)) scale(0.12)`, opacity: 0, offset: 1 },
         ],
-        { duration: 740 + Math.random() * 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+        { duration: 680 + Math.random() * 180, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
       );
-      setTimeout(() => s.remove(), 1000);
+      setTimeout(() => s.remove(), 900);
+    }
+  }
+
+  // Board spotlight dim overlay + flying/spinning 3D piece slam + floating Take Take Take pill banner!
+  function triggerTttSpotlight(mode, fromSq, toSq, pieceSymbol, pillLabel, pillIcon) {
+    if (!boardFrameEl || prefersReducedMotion()) return;
+    const frameRect = boardFrameEl.getBoundingClientRect();
+    const toEl = boardEl.querySelector(`[data-square="${toSq}"]`);
+    const fromEl = fromSq ? boardEl.querySelector(`[data-square="${fromSq}"]`) : null;
+    if (!toEl) return;
+    const toRect = toEl.getBoundingClientRect();
+    const fromRect = fromEl ? fromEl.getBoundingClientRect() : toRect;
+    const dur = mode === 'checkmate' ? 1450 : (mode === 'brilliant' ? 1250 : 520);
+
+    // 1. Spotlight dim / diagonal teal sweep across entire board
+    const dim = document.createElement('div');
+    dim.className = `ttt-dim-overlay dim-${mode}`;
+    boardFrameEl.appendChild(dim);
+    dim.animate(
+      [
+        { opacity: 0, offset: 0 },
+        { opacity: 1, offset: 0.14 },
+        { opacity: 1, offset: 0.72 },
+        { opacity: 0, offset: 1 },
+      ],
+      { duration: dur, easing: 'ease-out', fill: 'forwards' }
+    );
+    setTimeout(() => dim.remove(), dur + 50);
+
+    // 2. Highlight golden winning squares on checkmate (exact mate_09 / mate_10!) or focus square
+    if (mode === 'checkmate') {
+      toEl.classList.add('ttt-sq-gold');
+      if (fromEl) fromEl.classList.add('ttt-sq-gold');
+      setTimeout(() => {
+        toEl.classList.remove('ttt-sq-gold');
+        if (fromEl) fromEl.classList.remove('ttt-sq-gold');
+      }, dur);
+    } else if (mode === 'brilliant' || mode === 'capture') {
+      toEl.classList.add('ttt-sq-spotlight');
+      setTimeout(() => toEl.classList.remove('ttt-sq-spotlight'), dur);
+    }
+
+    // 3. Dramatic 3D lift, mid-air spin & detached ground shadow for checkmate / brilliant attacker!
+    if ((mode === 'checkmate' || mode === 'brilliant') && pieceSymbol) {
+      const targetPieceSvg = toEl.querySelector('.piece-svg');
+      if (targetPieceSvg) {
+        targetPieceSvg.style.visibility = 'hidden';
+        setTimeout(() => { targetPieceSvg.style.visibility = ''; }, 920);
+      }
+
+      const startX = fromRect.left - frameRect.left;
+      const startY = fromRect.top - frameRect.top;
+      const endX = toRect.left - frameRect.left;
+      const endY = toRect.top - frameRect.top;
+
+      // Soft blurred detached shadow offset diagonally across board (exact mate_09 / mate_10 look!)
+      const sh = document.createElement('span');
+      sh.className = 'ttt-flying-shadow';
+      sh.style.left = `${startX}px`;
+      sh.style.top = `${startY}px`;
+      sh.style.width = `${toRect.width}px`;
+      sh.style.height = `${toRect.height}px`;
+      sh.appendChild(createPieceSvg(pieceSymbol));
+      boardFrameEl.appendChild(sh);
+      sh.animate(
+        [
+          { transform: 'translate(2px, 4px) scale(1)', opacity: 0.3, offset: 0 },
+          { transform: `translate(${((endX - startX) * 0.55 + 28).toFixed(0)}px, ${((endY - startY) * 0.55 + 32).toFixed(0)}px) scale(1.25) rotate(-18deg)`, opacity: 0.44, offset: 0.42 },
+          { transform: `translate(${(endX - startX + 20).toFixed(0)}px, ${(endY - startY + 26).toFixed(0)}px) scale(1.18) rotate(12deg)`, opacity: 0.36, offset: 0.72 },
+          { transform: `translate(${(endX - startX).toFixed(0)}px, ${(endY - startY + 3).toFixed(0)}px) scale(1) rotate(0deg)`, opacity: 0.12, offset: 1 },
+        ],
+        { duration: 900, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+      setTimeout(() => sh.remove(), 940);
+
+      // Lifted spinning 3D hero piece!
+      const flyer = document.createElement('span');
+      flyer.className = 'ttt-flying-piece';
+      flyer.style.left = `${startX}px`;
+      flyer.style.top = `${startY}px`;
+      flyer.style.width = `${toRect.width}px`;
+      flyer.style.height = `${toRect.height}px`;
+      flyer.appendChild(createPieceSvg(pieceSymbol));
+      boardFrameEl.appendChild(flyer);
+      const isMate = mode === 'checkmate';
+      flyer.animate(
+        [
+          { transform: 'translate(0px, 0px) scale(1) rotate(0deg)', offset: 0 },
+          { transform: `translate(${((endX - startX) * 0.5).toFixed(0)}px, ${((endY - startY) * 0.5 - 26).toFixed(0)}px) scale(${isMate ? 1.82 : 1.48}) rotate(${isMate ? -28 : -16}deg)`, offset: 0.38 },
+          { transform: `translate(${((endX - startX) * 0.92).toFixed(0)}px, ${((endY - startY) * 0.92 - 14).toFixed(0)}px) scale(${isMate ? 1.42 : 1.24}) rotate(${isMate ? 18 : 10}deg)`, offset: 0.72 },
+          { transform: `translate(${(endX - startX).toFixed(0)}px, ${(endY - startY).toFixed(0)}px) scale(1.06) rotate(-4deg)`, offset: 0.88 },
+          { transform: `translate(${(endX - startX).toFixed(0)}px, ${(endY - startY).toFixed(0)}px) scale(1) rotate(0deg)`, offset: 1 },
+        ],
+        { duration: 900, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+      setTimeout(() => flyer.remove(), 940);
+    }
+
+    // 4. Floating Take Take Take Pill Banner: [!!] BRILLIANT / [👑] CHECKMATE / [??] BLUNDER
+    if (pillLabel) {
+      const pill = document.createElement('div');
+      pill.className = `ttt-fx-pill pill-${mode}`;
+      const ico = document.createElement('span');
+      ico.className = 'pill-ico';
+      ico.textContent = pillIcon || '!';
+      const txt = document.createElement('span');
+      txt.textContent = pillLabel;
+      pill.append(ico, txt);
+
+      const centerX = toRect.left - frameRect.left + toRect.width / 2;
+      const topY = toRect.top - frameRect.top - 10;
+      const clampedX = Math.max(82, Math.min(frameRect.width - 82, centerX));
+      const clampedY = Math.max(24, topY);
+      pill.style.left = `${clampedX}px`;
+      pill.style.top = `${clampedY}px`;
+      pill.style.transform = 'translate(-50%, -100%)';
+      boardFrameEl.appendChild(pill);
+
+      pill.animate(
+        [
+          { transform: 'translate(-50%, -70%) scale(0.45)', opacity: 0, offset: 0 },
+          { transform: 'translate(-50%, -108%) scale(1.08)', opacity: 1, offset: 0.18 },
+          { transform: 'translate(-50%, -102%) scale(1)', opacity: 1, offset: 0.78 },
+          { transform: 'translate(-50%, -132%) scale(0.92)', opacity: 0, offset: 1 },
+        ],
+        { duration: Math.max(950, dur), easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+      setTimeout(() => pill.remove(), Math.max(1000, dur + 60));
     }
   }
 
@@ -441,8 +625,8 @@
         rect.setAttribute('y', String(r * 20));
         rect.setAttribute('width', '20');
         rect.setAttribute('height', '20');
-        let fill = isLight ? '#eae0d2' : '#74967d';
-        if (sq === lmFrom || sq === lmTo) fill = isLight ? '#d4e8b4' : '#65a37e';
+        let fill = isLight ? '#e1e3fa' : '#7f77ea';
+        if (sq === lmFrom || sq === lmTo) fill = isLight ? '#f5a6e6' : '#d27fd1';
         rect.setAttribute('fill', fill);
         svg.appendChild(rect);
 
@@ -877,6 +1061,49 @@
       arrowsEl.appendChild(line);
     };
 
+    if (state.inCheck && state.lastMove && state.lastMove.to) {
+      const { board: curB, turn: curT } = parseFen(state.fen);
+      const targetKing = curT === 'white' ? 'K' : 'k';
+      const kingSq = Object.keys(curB).find((k) => curB[k] === targetKing);
+      if (kingSq && kingSq !== state.lastMove.to) {
+        const p1 = sqToCoords(state.lastMove.to);
+        const p2 = sqToCoords(kingSq);
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const endX = p2.x - (dx / len) * 26;
+        const endY = p2.y - (dy / len) * 26;
+
+        const wLine = document.createElementNS(ns, 'line');
+        wLine.setAttribute('x1', String(p1.x));
+        wLine.setAttribute('y1', String(p1.y));
+        wLine.setAttribute('x2', String(endX));
+        wLine.setAttribute('y2', String(endY));
+        wLine.setAttribute('stroke', 'rgba(255, 255, 255, 0.92)');
+        wLine.setAttribute('stroke-width', '14');
+        wLine.setAttribute('stroke-linecap', 'round');
+        arrowsEl.appendChild(wLine);
+
+        const midX = (p1.x + endX) / 2;
+        const midY = (p1.y + endY) / 2;
+        const badgeC = document.createElementNS(ns, 'circle');
+        badgeC.setAttribute('cx', String(midX));
+        badgeC.setAttribute('cy', String(midY));
+        badgeC.setAttribute('r', '18');
+        badgeC.setAttribute('fill', '#ffffff');
+        badgeC.setAttribute('stroke', '#eb6647');
+        badgeC.setAttribute('stroke-width', '3');
+        arrowsEl.appendChild(badgeC);
+        const boltT = document.createElementNS(ns, 'text');
+        boltT.setAttribute('x', String(midX));
+        boltT.setAttribute('y', String(midY + 6));
+        boltT.setAttribute('text-anchor', 'middle');
+        boltT.setAttribute('font-size', '19');
+        boltT.textContent = '⚡';
+        arrowsEl.appendChild(boltT);
+      }
+    }
+
     if (state.bestMoveUci) {
       drawArrow(state.bestMoveUci, 'rgba(92, 158, 49, 0.84)', 'arrow-best', 13);
     }
@@ -976,18 +1203,29 @@
 
     if (anim && anim.from && anim.to) {
       const movedPiece = board[anim.to];
-      animatePieceMove(anim.from, anim.to, movedPiece);
+      const isMate = Boolean(badgeFacts && badgeFacts.is_checkmate);
+      const isBrilliant = Boolean(badgeFacts && badgeFacts.classification === 'brilliant');
+
+      if (!isMate && !isBrilliant) {
+        animatePieceMove(anim.from, anim.to, movedPiece);
+      }
       if (anim.captured) {
-        triggerCaptureVanish(anim.to, anim.captured);
+        triggerCaptureVanish(anim.to, anim.captured, anim.from);
+        if (!isMate && !isBrilliant) {
+          triggerTttSpotlight('capture', anim.from, anim.to, movedPiece, null, null);
+        }
       }
       if (badgeFacts) {
-        if (badgeFacts.is_checkmate) {
+        if (isMate) {
+          triggerTttSpotlight('checkmate', anim.from, anim.to, movedPiece, 'CHECKMATE', '👑');
           triggerVictoryConfetti();
+        } else if (isBrilliant) {
+          triggerTttSpotlight('brilliant', anim.from, anim.to, movedPiece, 'BRILLIANT', '!!');
+          triggerSquareRipple(anim.to, 'brilliant');
         } else if (badgeFacts.classification === 'blunder') {
+          triggerTttSpotlight('blunder', anim.from, anim.to, movedPiece, 'BLUNDER', '??');
           triggerSquareRipple(anim.to, 'blunder');
           triggerBlunderShake();
-        } else if (badgeFacts.classification === 'brilliant') {
-          triggerSquareRipple(anim.to, 'brilliant');
         } else if (badgeFacts.classification === 'best') {
           triggerSquareRipple(anim.to, 'best');
         } else if (badgeFacts.captured_piece) {
