@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="el">
+<html lang="el" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#0e1318">
+  <meta name="theme-color" content="#6c28fe">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="/static/manifest.json">
@@ -690,6 +690,28 @@
       </form>
     </div>
   </dialog>
+
+  <nav class="ttt-bottom-dock" id="ttt-bottom-dock" aria-label="Γρήγορη πλοήγηση Take Take Take">
+    <button type="button" class="dock-btn active" data-dock-tab="coach">
+      <span aria-hidden="true">✨</span>
+      <span data-i18n="tab_coach">Coach</span>
+    </button>
+    <button type="button" class="dock-btn" data-dock-tab="recap">
+      <span aria-hidden="true">📰</span>
+      <span data-i18n="tab_recap">Recap</span>
+    </button>
+    <button type="button" class="dock-play-btn" id="btn-dock-play" aria-label="Παίξε με Bot">
+      <span>PLAY</span>
+    </button>
+    <button type="button" class="dock-btn" data-dock-tab="puzzles">
+      <span aria-hidden="true">🧩</span>
+      <span data-i18n="tab_puzzles">Γρίφοι</span>
+    </button>
+    <button type="button" class="dock-btn" data-dock-tab="profile">
+      <span aria-hidden="true">🧬</span>
+      <span data-i18n="tab_profile">Προφίλ</span>
+    </button>
+  </nav>
 
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 

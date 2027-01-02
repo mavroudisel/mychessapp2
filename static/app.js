@@ -458,7 +458,7 @@
     return svg;
   }
 
-  // Stacked classification breakdown bar for White/Black inside Review Summary Strip
+  // Take Take Take "Your play" rounded-square classification badge row (Frame 02!)
   function renderBreakdown(barEl, legendEl, counts) {
     if (!barEl || !legendEl || !counts) return;
     while (barEl.firstChild) barEl.removeChild(barEl.firstChild);
@@ -487,17 +487,28 @@
     addSeg('seg-mistake', mistake, 'Λάθη (?)');
     addSeg('seg-blunder', blunder, 'Χοντρά λάθη (??)');
 
-    const addLeg = (text) => {
-      const s = document.createElement('span');
-      s.textContent = text;
-      legendEl.appendChild(s);
-    };
-    if (brilliant > 0) addLeg(`!!${brilliant}`);
-    if (great > 0) addLeg(`!${great}`);
-    addLeg(`★/✓${good}`);
-    addLeg(`?!${inacc}`);
-    addLeg(`?${mistake}`);
-    addLeg(`??${blunder}`);
+    legendEl.className = 'ttt-badges-grid';
+    const items = [
+      ['bg-brilliant', '!!', brilliant, 'Brilliant'],
+      ['bg-great', '!', great, 'Great'],
+      ['bg-good', '✓', good, 'Good / Best'],
+      ['bg-inacc', '?!', inacc, 'Inaccuracy'],
+      ['bg-mistake', '?', mistake, 'Mistake'],
+      ['bg-blunder', '??', blunder, 'Blunder'],
+    ];
+    for (const [bgCls, sym, val, title] of items) {
+      const tile = document.createElement('div');
+      tile.className = 'ttt-badge-tile';
+      tile.title = `${title}: ${val}`;
+      const ico = document.createElement('span');
+      ico.className = `ttt-badge-icon ${bgCls}`;
+      ico.textContent = sym;
+      const cnt = document.createElement('span');
+      cnt.className = 'ttt-badge-cnt';
+      cnt.textContent = String(val);
+      tile.append(ico, cnt);
+      legendEl.appendChild(tile);
+    }
   }
 
   // --- Bilingual I18N (Greek 'el' / English 'en') ---
@@ -936,14 +947,25 @@
           btn.appendChild(createPieceSvg(piece));
         }
 
-        // On-board move classification badge (e.g., !!, ★, !, ✓, ?!, ?, ??)
+        // On-board move classification badge + signature Take Take Take square tint (Frames 03 & 12)
         if (badgeFacts && state.lastMove.to === sq) {
+          if (badgeFacts.classification === 'brilliant') btn.classList.add('ttt-sq-brilliant');
+          else if (badgeFacts.classification === 'blunder') btn.classList.add('ttt-sq-blunder');
+          else if (badgeFacts.classification === 'best') btn.classList.add('ttt-sq-best');
           const badge = document.createElement('span');
           badge.className = `move-badge-sq badge-${badgeFacts.classification}`;
           badge.textContent = badgeFacts.classification_symbol;
           badge.title = `${badgeFacts.classification_label_el}: ${badgeFacts.san}`;
           badge.setAttribute('aria-label', badgeFacts.classification_label_el);
           btn.appendChild(badge);
+        }
+        // Check / checkmate lightning marker (Frame 03 Ka7!)
+        if (state.inCheck && piece && ((turn === 'white' && piece === 'K') || (turn === 'black' && piece === 'k'))) {
+          const bolt = document.createElement('span');
+          bolt.className = 'ttt-check-bolt';
+          bolt.textContent = '⚡';
+          bolt.setAttribute('aria-hidden', 'true');
+          btn.appendChild(bolt);
         }
 
         btn.addEventListener('click', () => handleSquareClick(sq));
@@ -1326,29 +1348,93 @@
     zeroLine.setAttribute('y1', String(midY));
     zeroLine.setAttribute('y2', String(midY));
     zeroLine.setAttribute('stroke', 'currentColor');
-    zeroLine.setAttribute('stroke-opacity', '0.25');
-    zeroLine.setAttribute('stroke-dasharray', '4 4');
+    zeroLine.setAttribute('stroke-opacity', '0.18');
+    zeroLine.setAttribute('stroke-dasharray', '3 3');
     evalChartEl.appendChild(zeroLine);
 
-    const pts = state.steps.map((s, idx) => {
+    const coords = state.steps.map((s, idx) => {
       const x = (idx / (state.steps.length - 1)) * w;
       const clamped = Math.max(-700, Math.min(700, s.eval_white_cp || 0));
-      const y = midY - (clamped / 700) * (midY - 6);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
+      const y = midY - (clamped / 700) * (midY - 12);
+      return { x, y, step: s };
     });
+    const pts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`);
 
     const area = document.createElementNS(ns, 'polygon');
     area.setAttribute('points', `0,${midY} ${pts.join(' ')} ${w},${midY}`);
-    area.setAttribute('fill', 'currentColor');
-    area.setAttribute('fill-opacity', '0.18');
+    area.setAttribute('fill', '#6c28fe');
+    area.setAttribute('fill-opacity', '0.10');
     evalChartEl.appendChild(area);
 
     const line = document.createElementNS(ns, 'polyline');
     line.setAttribute('points', pts.join(' '));
     line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', 'var(--accent)');
-    line.setAttribute('stroke-width', '2.2');
+    line.setAttribute('stroke', '#3b3d47');
+    line.setAttribute('stroke-opacity', '0.88');
+    line.setAttribute('stroke-width', '2');
+    line.setAttribute('stroke-linejoin', 'round');
     evalChartEl.appendChild(line);
+
+    // Take Take Take floating badge pins directly on eval graph (Frames 02, 03, 05!)
+    const pinColors = {
+      brilliant: '#3fc4c1',
+      excellent: '#13b36e',
+      mistake: '#f27038',
+      inaccuracy: '#eb8671',
+      blunder: '#d94126',
+    };
+    const bigPins = [];
+    for (const c of coords) {
+      const cls = c.step?.facts?.classification;
+      if (!cls || !pinColors[cls]) continue;
+      if (cls === 'brilliant' || cls === 'blunder') {
+        bigPins.push({ ...c, cls });
+      } else {
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', c.x.toFixed(1));
+        dot.setAttribute('cy', c.y.toFixed(1));
+        dot.setAttribute('r', '3.3');
+        dot.setAttribute('fill', pinColors[cls]);
+        dot.setAttribute('stroke', '#ffffff');
+        dot.setAttribute('stroke-width', '1.1');
+        evalChartEl.appendChild(dot);
+      }
+    }
+    for (const bp of bigPins.slice(-6)) {
+      const g = document.createElementNS(ns, 'g');
+      const bw = 18;
+      const bh = 14;
+      const rx = Math.max(2, Math.min(w - bw - 2, bp.x - bw / 2));
+      const ry = Math.max(2, Math.min(h - bh - 2, bp.y - bh - 3));
+      const stem = document.createElementNS(ns, 'line');
+      stem.setAttribute('x1', bp.x.toFixed(1));
+      stem.setAttribute('x2', bp.x.toFixed(1));
+      stem.setAttribute('y1', bp.y.toFixed(1));
+      stem.setAttribute('y2', (ry + bh / 2).toFixed(1));
+      stem.setAttribute('stroke', pinColors[bp.cls]);
+      stem.setAttribute('stroke-width', '1.4');
+      g.appendChild(stem);
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', rx.toFixed(1));
+      rect.setAttribute('y', ry.toFixed(1));
+      rect.setAttribute('width', String(bw));
+      rect.setAttribute('height', String(bh));
+      rect.setAttribute('rx', '4');
+      rect.setAttribute('fill', pinColors[bp.cls]);
+      rect.setAttribute('stroke', '#ffffff');
+      rect.setAttribute('stroke-width', '1.1');
+      g.appendChild(rect);
+      const txt = document.createElementNS(ns, 'text');
+      txt.setAttribute('x', (rx + bw / 2).toFixed(1));
+      txt.setAttribute('y', (ry + bh / 2 + 3.2).toFixed(1));
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('fill', '#ffffff');
+      txt.setAttribute('font-size', '8.2');
+      txt.setAttribute('font-weight', '900');
+      txt.textContent = bp.cls === 'brilliant' ? '!!' : '??';
+      g.appendChild(txt);
+      evalChartEl.appendChild(g);
+    }
 
     const markerX = (state.currentPly / (state.steps.length - 1)) * w;
     const marker = document.createElementNS(ns, 'line');
@@ -1356,8 +1442,8 @@
     marker.setAttribute('x2', String(markerX));
     marker.setAttribute('y1', '0');
     marker.setAttribute('y2', String(h));
-    marker.setAttribute('stroke', 'var(--primary)');
-    marker.setAttribute('stroke-width', '2');
+    marker.setAttribute('stroke', '#6c28fe');
+    marker.setAttribute('stroke-width', '2.2');
     evalChartEl.appendChild(marker);
   }
 
@@ -1422,7 +1508,20 @@
       btn.setAttribute('aria-selected', String(active));
       panel.classList.toggle('hidden', !active);
     }
+    for (const dBtn of document.querySelectorAll('.dock-btn[data-dock-tab]')) {
+      dBtn.classList.toggle('active', dBtn.dataset.dockTab === name);
+    }
   }
+  for (const dBtn of document.querySelectorAll('.dock-btn[data-dock-tab]')) {
+    dBtn.addEventListener('click', () => {
+      const target = dBtn.dataset.dockTab;
+      switchTab(target);
+      if (target === 'puzzles' && !puzzleState.loaded) loadPuzzlesSession(false);
+    });
+  }
+  document.getElementById('btn-dock-play')?.addEventListener('click', () => {
+    document.getElementById('btn-play-bot')?.click();
+  });
   tabCoach.addEventListener('click', () => switchTab('coach'));
   tabRecap.addEventListener('click', () => switchTab('recap'));
   if (tabPuzzles) tabPuzzles.addEventListener('click', () => {
@@ -3153,7 +3252,7 @@
     if (!pz || puzzleState.solvedCurrent) return;
     puzzleState.hintSquare = pz.hint_square;
     boardEl.querySelectorAll('.pz-hint-sq').forEach((el) => el.classList.remove('pz-hint-sq'));
-    const sqEl = boardEl.querySelector(`[data-sq="${pz.hint_square}"]`);
+    const sqEl = boardEl.querySelector(`[data-square="${pz.hint_square}"]`);
     if (sqEl) sqEl.classList.add('pz-hint-sq');
     setPuzzleFeedback(currentLang === 'en' ? pz.hint_en : pz.hint_el, 'hint');
   });

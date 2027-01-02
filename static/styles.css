@@ -2,68 +2,54 @@
 :root {
   color-scheme: light dark;
 
-  /* Raw Palette Tokens */
-  --bg-light: #f4f6f8;
-  --bg-dark: #0e1318;
+  /* Authentic Take Take Take Design System (reverse-engineered from reference video) */
+  --bg-light: #f4f4f6;
+  --bg-dark: #111018;
   --surface-light: #ffffff;
-  --surface-dark: #161d25;
-  --surface-alt-light: #eaf0f4;
-  --surface-alt-dark: #1e2833;
-  --border-light: #cbd5e1;
-  --border-dark: #2f3d4c;
-  --text-light: #0f172a;
-  --text-dark: #eef3f8;
-  --muted-light: #475569;
-  --muted-dark: #9fb0c2;
+  --surface-dark: #1b1926;
+  --surface-alt-light: #f0eff7;
+  --surface-alt-dark: #252236;
+  --border-light: rgba(24, 16, 48, 0.09);
+  --border-dark: rgba(167, 139, 250, 0.16);
+  --text-light: #181426;
+  --text-dark: #f4f2ff;
+  --muted-light: #6e717a;
+  --muted-dark: #a6a2bd;
 
-  /* Take Take Take Broadcast Studio Palette */
-  --bg-light: #eef2f5;
-  --bg-dark: #090d12;
-  --surface-light: rgba(255, 255, 255, 0.92);
-  --surface-dark: rgba(18, 25, 34, 0.88);
-  --surface-alt-light: #e5ebf0;
-  --surface-alt-dark: #192431;
-  --border-light: rgba(15, 23, 42, 0.12);
-  --border-dark: rgba(148, 163, 184, 0.18);
-  --text-light: #0d1520;
-  --text-dark: #f2f6fa;
-  --muted-light: #475569;
-  --muted-dark: #93a7be;
+  /* Exact Take Take Take Move-Classification Badge Palette (Frames 02, 05, 12) */
+  --cls-brilliant: #3fc4c1;
+  --cls-great: #13b36e;
+  --cls-best: #0fa958;
+  --cls-good: #6e717a;
+  --cls-inaccuracy: #eb8671;
+  --cls-inaccuracy-ink: #ffffff;
+  --cls-mistake: #f27038;
+  --cls-blunder: #d94126;
 
-  /* International Chess Annotation Palette (Chess.com / Lichess / FIDE) */
-  --cls-brilliant: #1baca6;
-  --cls-great: #4a90e2;
-  --cls-best: #5c9e31;
-  --cls-good: #81b64c;
-  --cls-inaccuracy: #e5b317;
-  --cls-inaccuracy-ink: #1e1900;
-  --cls-mistake: #e67e22;
-  --cls-blunder: #ca3431;
-
-  /* Brand & Semantic Accents (Electric Emerald / Broadcast Mint) */
-  --accent-light: #0d8a6a;
-  --accent-dark: #1ee3a0;
+  /* Electric Violet Brand Accents (Frames 01, 02, 07, 10) */
+  --accent-light: #6c28fe;
+  --accent-dark: #8b5cf6;
   --accent-ink-light: #ffffff;
-  --accent-ink-dark: #042219;
-  --primary-light: #15803d;
-  --primary-dark: #4ade80;
+  --accent-ink-dark: #ffffff;
+  --primary-light: #6c28fe;
+  --primary-dark: #8b5cf6;
   --primary-ink-light: #ffffff;
-  --primary-ink-dark: #052e16;
-  --danger-light: #b91c1c;
+  --primary-ink-dark: #ffffff;
+  --danger-light: #d94126;
   --danger-dark: #f87171;
-  --warn-light: #b45309;
-  --warn-dark: #fbbf24;
-  --info-light: #1d4ed8;
-  --info-dark: #60a5fa;
+  --warn-light: #f27038;
+  --warn-dark: #fb923c;
+  --info-light: #6c28fe;
+  --info-dark: #a78bfa;
 
-  /* Scandinavian Walnut & Ivory Chessboard Palette */
-  --sq-light: #efe5d5;
-  --sq-dark: #5e8a73;
-  --sq-selected: rgba(250, 204, 21, 0.56);
-  --sq-last-move: rgba(30, 227, 160, 0.30);
-  --sq-check: rgba(239, 68, 68, 0.62);
+  /* Iconic Take Take Take Periwinkle-Violet Chessboard (Frames 03, 05, 12) */
+  --sq-light: #e1e3fa;
+  --sq-dark: #7f77ea;
+  --sq-selected: rgba(108, 40, 254, 0.36);
+  --sq-last-move: rgba(245, 166, 230, 0.72);
+  --sq-check: rgba(235, 102, 71, 0.78);
 
-  /* Fallback tokens (light by default) */
+  /* Fallback tokens (crisp alabaster light by default) */
   --bg: var(--bg-light);
   --surface: var(--surface-light);
   --surface-alt: var(--surface-alt-light);
@@ -77,17 +63,17 @@
   --danger: var(--danger-light);
   --warn: var(--warn-light);
   --info: var(--info-light);
-  --scrollbar-thumb: #64748b;
-  --scrollbar-track: #e2e8f0;
+  --scrollbar-thumb: #b4afd0;
+  --scrollbar-track: #f0eff7;
 
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --shadow-card: 0 12px 30px -18px rgba(0, 0, 0, 0.45);
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 22px;
+  --shadow-card: 0 6px 24px -10px rgba(24, 16, 48, 0.09);
   --font-sans: "Manrope", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-family: var(--font-sans);
-  letter-spacing: -0.008em;
+  letter-spacing: -0.012em;
 }
 
 .clock-chip,
@@ -2471,6 +2457,261 @@ textarea {
 .sq.pz-hint-sq {
   box-shadow: inset 0 0 0 4px var(--cls-inaccuracy);
 }
+
+/* =====================================================================
+   Take Take Take Signature Components & Motion (reverse-engineered)
+   ===================================================================== */
+
+/* Rounded elevated board frame (Frames 03, 05, 12) */
+.board-frame {
+  border-radius: 16px;
+  box-shadow: 0 10px 28px -12px rgba(46, 30, 110, 0.28);
+  border: 1px solid rgba(108, 40, 254, 0.14);
+}
+
+/* Coordinates tinted harmoniously on periwinkle squares */
+.sq.light .coord-rank,
+.sq.light .coord-file {
+  color: #6b63d6;
+}
+.sq.dark .coord-rank,
+.sq.dark .coord-file {
+  color: #e9e9ff;
+}
+
+/* Signature square tint & floating rounded-square badge (Frame 12 Ra7!!) */
+.sq.ttt-sq-brilliant {
+  background-color: #3fc4c1 !important;
+}
+.sq.ttt-sq-blunder {
+  background-color: #eb6647 !important;
+}
+.sq.ttt-sq-best {
+  background-color: rgba(15, 169, 88, 0.36) !important;
+}
+
+.move-badge-sq {
+  border-radius: 7px !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22) !important;
+  font-weight: 900 !important;
+  inset-block-start: 4% !important;
+  inset-inline-end: 4% !important;
+}
+.move-badge-sq.badge-brilliant { background: #3fc4c1 !important; color: #ffffff !important; }
+.move-badge-sq.badge-excellent { background: #13b36e !important; color: #ffffff !important; }
+.move-badge-sq.badge-best { background: #0fa958 !important; color: #ffffff !important; }
+.move-badge-sq.badge-good { background: #6e717a !important; color: #ffffff !important; }
+.move-badge-sq.badge-inaccuracy { background: #eb8671 !important; color: #ffffff !important; }
+.move-badge-sq.badge-mistake { background: #f27038 !important; color: #ffffff !important; }
+.move-badge-sq.badge-blunder { background: #d94126 !important; color: #ffffff !important; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .move-badge-sq {
+    animation: ttt-badge-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+}
+
+@keyframes ttt-badge-pop {
+  from { transform: scale(0.35) translateY(-6px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* Signature "Your play" horizontal rounded-square counter grid (Frame 02) */
+.ttt-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.3rem;
+  margin-block-start: 0.38rem;
+}
+
+.ttt-badge-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.ttt-badge-icon {
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #ffffff;
+  font-family: var(--font-sans);
+}
+.ttt-badge-icon.bg-brilliant { background: #3fc4c1; }
+.ttt-badge-icon.bg-great { background: #13b36e; }
+.ttt-badge-icon.bg-good { background: #6e717a; }
+.ttt-badge-icon.bg-inacc { background: #eb8671; }
+.ttt-badge-icon.bg-mistake { background: #f27038; }
+.ttt-badge-icon.bg-blunder { background: #d94126; }
+
+.ttt-badge-cnt {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+/* Signature Review Hero Glow inside Summary Strip & Pill Nav Controls */
+.summary-box {
+  background: var(--surface);
+  border-radius: 16px;
+  border: 1.5px solid rgba(108, 40, 254, 0.16);
+  box-shadow: 0 4px 16px rgba(108, 40, 254, 0.06);
+}
+
+.panel-card,
+.coach-card {
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+}
+
+.coach-card {
+  border: 1px solid rgba(108, 40, 254, 0.14);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-alt) 100%);
+}
+
+/* Floating white pill navigation controls (Frames 02, 03, 05) */
+.board-controls {
+  gap: 0.42rem;
+}
+.board-controls .btn-subtle {
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(24, 16, 48, 0.09);
+  font-weight: 800;
+}
+.board-controls .btn-subtle:hover {
+  background: var(--surface-alt);
+  transform: translateY(-1px);
+}
+
+/* Primary CTAs with electric violet gradient glow */
+.btn-primary,
+.btn-accent {
+  background: linear-gradient(135deg, #6c28fe 0%, #8648ff 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px -6px rgba(108, 40, 254, 0.55);
+}
+.btn-primary:hover,
+.btn-accent:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+/* Clean eval rail styling */
+.eval-rail {
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgba(24, 16, 48, 0.08);
+}
+
+/* Flame-green streak stat in Puzzle Session (Frame 11) */
+#pz-stat-streak {
+  color: #16a36e;
+}
+
+/* Check lightning bolt badge on king in check/mate (Frame 03 Ka7!) */
+.sq.in-check {
+  background: radial-gradient(circle at center, #ff7a59 0%, #eb6647 72%) !important;
+}
+.ttt-check-bolt {
+  position: absolute;
+  inset-block-end: 4%;
+  inset-inline-end: 6%;
+  font-size: clamp(0.65rem, 2.2cqi, 0.9rem);
+  color: #181426;
+  background: #ffffff;
+  border-radius: 999px;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  display: grid;
+  place-items: center;
+  z-index: 4;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+/* Floating Bottom Pill Dock on Mobile (Frames 07 & 10) */
+.ttt-bottom-dock {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  body {
+    padding-block-end: 5.5rem;
+  }
+  .ttt-bottom-dock {
+    position: fixed;
+    inset-block-end: max(0.65rem, env(safe-area-inset-bottom));
+    inset-inline: 0.75rem;
+    z-index: 90;
+    display: grid;
+    grid-template-columns: 1fr 1fr auto 1fr 1fr;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.38rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--surface) 94%, transparent);
+    border: 1px solid rgba(108, 40, 254, 0.14);
+    box-shadow: 0 12px 34px rgba(24, 16, 48, 0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dock-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1rem;
+    padding: 0.32rem 0.2rem;
+    font: inherit;
+    font-size: 0.66rem;
+    font-weight: 700;
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  .dock-btn.active {
+    color: var(--accent);
+  }
+  .dock-play-btn {
+    border: none;
+    background: linear-gradient(135deg, #6c28fe 0%, #8648ff 100%);
+    color: #ffffff;
+    font-family: var(--font-sans);
+    font-weight: 900;
+    font-style: italic;
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+    padding: 0.72rem 1.05rem;
+    border-radius: 16px;
+    box-shadow: 0 6px 18px rgba(108, 40, 254, 0.45);
+    cursor: pointer;
+  }
+}
+
+/* Crisp dark mode override when toggled */
+:root[data-theme="dark"] .board-frame {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  border-color: rgba(139, 92, 246, 0.28);
+}
+:root[data-theme="dark"] .sq.light { background-color: #34304d; }
+:root[data-theme="dark"] .sq.dark { background-color: #5b52b5; }
+:root[data-theme="dark"] .sq.light .coord-rank,
+:root[data-theme="dark"] .sq.light .coord-file { color: #b7b0f5; }
+:root[data-theme="dark"] .sq.dark .coord-rank,
+:root[data-theme="dark"] .sq.dark .coord-file { color: #e9e7ff; }
 
 .gemini-account-note {
   margin-block: 0.65rem 0.85rem;
