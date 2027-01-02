@@ -515,9 +515,25 @@
       menu_login: 'Login with Lichess',
       btn_flip: '↕️ Περιστροφή',
       btn_resign: 'Παραίτηση',
-      tab_coach: 'AI Coach',
+      tab_coach: 'Coach',
       tab_recap: 'Recap',
-      tab_profile: 'Προφίλ Bot',
+      tab_puzzles: 'Γρίφοι',
+      tab_profile: 'Προφίλ',
+      menu_puzzles: 'Γρίφοι από Παρτίδες',
+      pz_solved: 'Λυμένοι',
+      pz_streak: 'Σερί 🔥',
+      pz_acc: 'Ακρίβεια',
+      pz_progress: 'Πρόοδος',
+      pz_empty_title: 'Γρίφοι από τις Παρτίδες σου',
+      pz_empty_desc: 'Βρες τις χαμένες ευκαιρίες και διόρθωσε τα κρίσιμα λάθη από τις παρτίδες που έχεις παίξει και εκπαιδεύσει το bot (100% τοπικά με Stockfish, 0 tokens).',
+      pz_start_btn: '🚀 Έναρξη Session Γρίφων',
+      pz_hint: '💡 Υπόδειξη',
+      pz_solution: '👁 Λύση',
+      pz_next: 'Επόμενος →',
+      pz_done_title: 'Ολοκλήρωσες το Session!',
+      pz_replay_missed: 'Επανάληψη λαθών',
+      pz_restart: 'Νέος γύρος',
+      pz_refresh: '🔄 Νέοι γρίφοι από παρτίδες',
       fp_title: 'Fair Play Ενεργό',
       fp_desc: 'Σε ζωντανές παρτίδες εναντίον πραγματικών παικτών (ή rated), η μπάρα αξιολόγησης, τα βελάκια best move και ο AI προπονητής αποκρύπτονται πλήρως. Μόλις ολοκληρωθεί η παρτίδα, θα ξεκλειδωθεί η πλήρης ανάλυση!',
       ready: 'Έτοιμο',
@@ -580,9 +596,25 @@
       menu_login: 'Login with Lichess',
       btn_flip: '↕️ Flip',
       btn_resign: 'Resign',
-      tab_coach: 'AI Coach',
+      tab_coach: 'Coach',
       tab_recap: 'Recap',
-      tab_profile: 'Bot Profile',
+      tab_puzzles: 'Puzzles',
+      tab_profile: 'Profile',
+      menu_puzzles: 'Puzzles from My Games',
+      pz_solved: 'Solved',
+      pz_streak: 'Streak 🔥',
+      pz_acc: 'Accuracy',
+      pz_progress: 'Progress',
+      pz_empty_title: 'Puzzles from Your Games',
+      pz_empty_desc: 'Find missed tactics and fix critical mistakes from the exact games you trained your bot on (100% local Stockfish, 0 tokens).',
+      pz_start_btn: '🚀 Start Puzzle Session',
+      pz_hint: '💡 Hint',
+      pz_solution: '👁 Solution',
+      pz_next: 'Next →',
+      pz_done_title: 'Session Complete!',
+      pz_replay_missed: 'Replay missed',
+      pz_restart: 'New round',
+      pz_refresh: '🔄 Refresh puzzles from games',
       fp_title: 'Fair Play Active',
       fp_desc: 'During live games against real players (or rated games), the evaluation bar, best-move arrows, and AI Coach are completely hidden. Full analysis unlocks automatically once the game finishes!',
       ready: 'Ready',
@@ -1369,15 +1401,18 @@
   // Tabs (AI Coach / Recap / Bot Profile Report)
   const tabCoach = document.getElementById('tab-coach');
   const tabRecap = document.getElementById('tab-recap');
+  const tabPuzzles = document.getElementById('tab-puzzles');
   const tabProfile = document.getElementById('tab-profile');
   const panelCoach = document.getElementById('panel-coach');
   const panelRecap = document.getElementById('panel-recap');
+  const panelPuzzles = document.getElementById('panel-puzzles');
   const panelProfile = document.getElementById('panel-profile');
 
   function switchTab(name) {
     const map = [
       ['coach', tabCoach, panelCoach],
       ['recap', tabRecap, panelRecap],
+      ['puzzles', tabPuzzles, panelPuzzles],
       ['profile', tabProfile, panelProfile],
     ];
     for (const [key, btn, panel] of map) {
@@ -1390,7 +1425,19 @@
   }
   tabCoach.addEventListener('click', () => switchTab('coach'));
   tabRecap.addEventListener('click', () => switchTab('recap'));
+  if (tabPuzzles) tabPuzzles.addEventListener('click', () => {
+    switchTab('puzzles');
+    if (!puzzleState.loaded) loadPuzzlesSession(false);
+  });
   if (tabProfile) tabProfile.addEventListener('click', () => switchTab('profile'));
+  const menuPuzzlesBtn = document.getElementById('btn-menu-puzzles');
+  if (menuPuzzlesBtn) {
+    menuPuzzlesBtn.addEventListener('click', () => {
+      document.getElementById('nav-menu-popover')?.hidePopover?.();
+      switchTab('puzzles');
+      if (!puzzleState.loaded) loadPuzzlesSession(false);
+    });
+  }
 
   // Controls
   document.getElementById('btn-first').addEventListener('click', () => goToPly(0));
@@ -1442,7 +1489,40 @@
 
   async function handleSquareClick(sq) {
     if (state.waitingBot) return;
-    if (state.mode !== 'sandbox' && state.mode !== 'live_lichess') {
+    if (state.mode !== 'sandbox' && state.mode !== 'live_lichess' && state.mode !== 'puzzle') {
+      return;
+    }
+
+    if (state.mode === 'puzzle') {
+      const pz = currentPuzzle();
+      if (!pz || puzzleState.solvedCurrent) return;
+      if (!state.selectedSq) {
+        if (state.legalMoves[sq]) {
+          state.selectedSq = sq;
+          renderBoard();
+        }
+        return;
+      }
+      if (sq === state.selectedSq) {
+        state.selectedSq = null;
+        renderBoard();
+        return;
+      }
+      const targets = state.legalMoves[state.selectedSq] || [];
+      if (!targets.includes(sq)) {
+        state.selectedSq = state.legalMoves[sq] ? sq : null;
+        renderBoard();
+        return;
+      }
+      const from = state.selectedSq;
+      state.selectedSq = null;
+      let uci = `${from}${sq}`;
+      const { board } = parseFen(state.fen);
+      const movingPiece = board[from];
+      if (movingPiece && movingPiece.toLowerCase() === 'p' && (sq[1] === '8' || sq[1] === '1')) {
+        uci = await promptPromotion(from, sq);
+      }
+      await submitPuzzleAttempt(uci);
       return;
     }
 
@@ -2819,6 +2899,281 @@
       if (btn) sendCoachQuestion(btn.dataset.q);
     });
   }
+
+  // --- Interactive Personalized Puzzle Session ---
+  const puzzleState = {
+    loaded: false,
+    allPuzzles: [],
+    queue: [],
+    idx: 0,
+    solved: 0,
+    firstTryCorrect: 0,
+    attempts: 0,
+    streak: 0,
+    bestStreak: 0,
+    missed: [],
+    solvedCurrent: false,
+    hadWrongCurrent: false,
+    hintSquare: null,
+    source: 'trained_games',
+  };
+
+  const pzEmptyEl = document.getElementById('puzzle-empty');
+  const pzActiveCard = document.getElementById('puzzle-active-card');
+  const pzSummaryCard = document.getElementById('puzzle-summary-card');
+  const pzTurnPill = document.getElementById('pz-turn-pill');
+  const pzSourceTag = document.getElementById('pz-source-tag');
+  const pzPrompt = document.getElementById('pz-prompt');
+  const pzMeta = document.getElementById('pz-meta');
+  const pzFeedback = document.getElementById('pz-feedback');
+  const pzDoneText = document.getElementById('pz-done-text');
+
+  function currentPuzzle() {
+    return puzzleState.queue[puzzleState.idx] || null;
+  }
+
+  function updatePuzzleStatsUI() {
+    const elS = document.getElementById('pz-stat-solved');
+    const elSt = document.getElementById('pz-stat-streak');
+    const elA = document.getElementById('pz-stat-acc');
+    const elP = document.getElementById('pz-stat-progress');
+    if (elS) elS.textContent = String(puzzleState.solved);
+    if (elSt) elSt.textContent = String(puzzleState.streak);
+    if (elA) {
+      elA.textContent = puzzleState.attempts > 0
+        ? `${Math.round((puzzleState.firstTryCorrect / Math.max(1, puzzleState.solved + puzzleState.missed.length)) * 100)}%`
+        : '—';
+    }
+    if (elP) {
+      const total = puzzleState.queue.length;
+      elP.textContent = total ? `${Math.min(puzzleState.idx + 1, total)}/${total}` : '0/0';
+    }
+  }
+
+  function setPuzzleFeedback(text, kind) {
+    if (!pzFeedback) return;
+    pzFeedback.textContent = text;
+    pzFeedback.className = `puzzle-feedback${kind ? ` is-${kind}` : ''}`;
+    pzFeedback.classList.remove('hidden');
+  }
+
+  async function showCurrentPuzzle() {
+    const pz = currentPuzzle();
+    if (!pz) {
+      if (pzActiveCard) pzActiveCard.classList.add('hidden');
+      if (pzSummaryCard) {
+        pzSummaryCard.classList.remove('hidden');
+        if (pzDoneText) {
+          pzDoneText.textContent = currentLang === 'en'
+            ? `Solved ${puzzleState.solved}/${puzzleState.queue.length} · Best streak: ${puzzleState.bestStreak} · First-try accuracy: ${Math.round((puzzleState.firstTryCorrect / Math.max(1, puzzleState.queue.length)) * 100)}%`
+            : `Έλυσες ${puzzleState.solved}/${puzzleState.queue.length} γρίφους · Καλύτερο σερί: ${puzzleState.bestStreak} · Ακρίβεια 1ης προσπάθειας: ${Math.round((puzzleState.firstTryCorrect / Math.max(1, puzzleState.queue.length)) * 100)}%`;
+        }
+      }
+      const repBtn = document.getElementById('btn-pz-replay-missed');
+      if (repBtn) repBtn.classList.toggle('hidden', puzzleState.missed.length === 0);
+      updatePuzzleStatsUI();
+      return;
+    }
+
+    disconnectLiveLichessStreams();
+    state.mode = 'puzzle';
+    state.fen = pz.fen;
+    state.playerColor = pz.color === 'black' ? 'black' : 'white';
+    state.orientation = state.playerColor;
+    state.selectedSq = null;
+    state.lastMove = null;
+    state.bestMoveUci = null;
+    state.inCheck = false;
+    puzzleState.solvedCurrent = false;
+    puzzleState.hadWrongCurrent = false;
+    puzzleState.hintSquare = null;
+
+    if (pzEmptyEl) pzEmptyEl.classList.add('hidden');
+    if (pzSummaryCard) pzSummaryCard.classList.add('hidden');
+    if (pzActiveCard) pzActiveCard.classList.remove('hidden');
+    if (pzFeedback) pzFeedback.classList.add('hidden');
+
+    if (pzTurnPill) {
+      pzTurnPill.className = 'move-class-pill';
+      pzTurnPill.textContent = pz.color === 'black'
+        ? (currentLang === 'en' ? '⚫ Black to move' : '⚫ Μαύρα να παίξουν')
+        : (currentLang === 'en' ? '⚪ White to move' : '⚪ Λευκά να παίξουν');
+    }
+    if (pzSourceTag) {
+      pzSourceTag.textContent = puzzleState.source === 'demo'
+        ? 'Demo'
+        : (pz.missed_mate ? 'Χαμένο ματ' : (pz.severity === 'blunder' ? 'Blunder ??' : 'Mistake ?'));
+    }
+    if (pzPrompt) {
+      pzPrompt.textContent = currentLang === 'en'
+        ? `Find the best move! (In the game you played ${pz.move_number}. ${pz.played_san})`
+        : `Βρες την καλύτερη κίνηση! (Στην παρτίδα έπαιξες ${pz.move_number}. ${pz.played_san})`;
+    }
+    if (pzMeta) {
+      pzMeta.textContent = `${pz.opening || 'Standard Chess'} · vs ${pz.opponent || 'Opponent'}`;
+    }
+    topPlayerName.textContent = pz.opponent || 'Opponent';
+    topPlayerRating.textContent = pz.opening || 'Puzzle';
+    bottomPlayerName.textContent = body.dataset.username || (currentLang === 'en' ? 'You' : 'Εσύ');
+    bottomPlayerRating.textContent = pz.color === 'black' ? 'Black' : 'White';
+    applyFairPlayUI(false, `🧩 Puzzle Session (${puzzleState.idx + 1}/${puzzleState.queue.length})`);
+
+    await refreshSandboxLegal();
+    renderBoard();
+    updatePuzzleStatsUI();
+  }
+
+  async function submitPuzzleAttempt(uci) {
+    const pz = currentPuzzle();
+    if (!pz) return;
+    puzzleState.attempts += 1;
+
+    if (uci === pz.solution_uci) {
+      const applyResp = await fetch('/api/sandbox/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fen: state.fen, uci }),
+      });
+      const applied = await applyResp.json();
+      if (applied.ok) {
+        const prevMap = parseFen(state.fen).board;
+        state.fen = applied.fen;
+        state.lastMove = { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+        state.inCheck = Boolean(applied.in_check);
+        renderBoard({ ...state.lastMove, captured: prevMap[state.lastMove.to] || null });
+      }
+      puzzleState.solvedCurrent = true;
+      puzzleState.solved += 1;
+      if (!puzzleState.hadWrongCurrent) {
+        puzzleState.firstTryCorrect += 1;
+        puzzleState.streak += 1;
+        puzzleState.bestStreak = Math.max(puzzleState.bestStreak, puzzleState.streak);
+      }
+      playSound('good');
+      const lossTxt = pz.missed_mate
+        ? (currentLang === 'en' ? 'missed forced mate!' : 'είχε χαθεί αναγκαστικό ματ!')
+        : `−${(pz.drop_cp / 100).toFixed(1)}`;
+      const lineTxt = (pz.pv_san && pz.pv_san.length > 1) ? ` (${pz.pv_san.join(' ')})` : '';
+      setPuzzleFeedback(
+        currentLang === 'en'
+          ? `✓ Spot on! Best move is ${pz.solution_san}${lineTxt}. In the game you played ${pz.played_san} (${lossTxt}).`
+          : `✓ Εξαιρετικά! Η σωστή κίνηση είναι ${pz.solution_san}${lineTxt}. Στην παρτίδα είχες παίξει ${pz.played_san} (${lossTxt}).`,
+        'ok'
+      );
+      updatePuzzleStatsUI();
+    } else {
+      puzzleState.hadWrongCurrent = true;
+      puzzleState.streak = 0;
+      if (!puzzleState.missed.some((m) => m.id === pz.id)) puzzleState.missed.push(pz);
+      playSound('blunder');
+      const frame = document.querySelector('.board-frame');
+      if (frame) {
+        frame.classList.remove('fx-blunder-shake');
+        void frame.offsetWidth;
+        frame.classList.add('fx-blunder-shake');
+      }
+      setPuzzleFeedback(
+        currentLang === 'en'
+          ? '✗ Not the best move here — try again or tap Hint!'
+          : '✗ Όχι αυτή — δοκίμασε ξανά ή πάτησε Υπόδειξη!',
+        'wrong'
+      );
+      updatePuzzleStatsUI();
+    }
+  }
+
+  function startPuzzleBatch(puzzles, source) {
+    puzzleState.loaded = true;
+    puzzleState.allPuzzles = puzzles || [];
+    puzzleState.queue = [...puzzleState.allPuzzles];
+    puzzleState.idx = 0;
+    puzzleState.solved = 0;
+    puzzleState.firstTryCorrect = 0;
+    puzzleState.attempts = 0;
+    puzzleState.streak = 0;
+    puzzleState.bestStreak = 0;
+    puzzleState.missed = [];
+    puzzleState.source = source || 'trained_games';
+    showCurrentPuzzle();
+  }
+
+  async function loadPuzzlesSession(forceGenerate = false) {
+    if (pzEmptyEl && !puzzleState.loaded) pzEmptyEl.classList.remove('hidden');
+    if (forceGenerate) {
+      showToast(currentLang === 'en' ? 'Scanning your games for tactical puzzles…' : 'Σάρωση των παρτίδων σου για γρίφους…');
+    }
+    try {
+      if (!forceGenerate) {
+        const resp = await fetch('/api/puzzles');
+        const data = await resp.json();
+        if (resp.ok && data.puzzles && data.puzzles.length) {
+          startPuzzleBatch(data.puzzles, data.source);
+          return;
+        }
+      }
+      const genResp = await fetch('/api/puzzles/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_puzzles: 12 }),
+      });
+      const genData = await genResp.json();
+      if (!genResp.ok || !genData.puzzles || !genData.puzzles.length) {
+        showToast(genData.error || 'Δεν βρέθηκαν γρίφοι.');
+        return;
+      }
+      startPuzzleBatch(genData.puzzles, genData.source);
+      if (genData.source === 'demo') {
+        showToast(currentLang === 'en'
+          ? 'Loaded demo puzzles — train your bot for puzzles from your own games!'
+          : 'Φορτώθηκαν demo γρίφοι — εκπαίδευσε το bot για γρίφους από τις δικές σου παρτίδες!');
+      } else {
+        showToast(currentLang === 'en'
+          ? `Found ${genData.puzzles.length} puzzles from your games!`
+          : `Βρέθηκαν ${genData.puzzles.length} γρίφοι από τις παρτίδες σου!`);
+      }
+    } catch {
+      showToast('Σφάλμα φόρτωσης γρίφων.');
+    }
+  }
+
+  document.getElementById('btn-pz-start')?.addEventListener('click', () => loadPuzzlesSession(false));
+  document.getElementById('btn-pz-refresh')?.addEventListener('click', () => loadPuzzlesSession(true));
+  document.getElementById('btn-pz-next')?.addEventListener('click', () => {
+    puzzleState.idx += 1;
+    showCurrentPuzzle();
+  });
+  document.getElementById('btn-pz-restart')?.addEventListener('click', () => {
+    startPuzzleBatch(puzzleState.allPuzzles, puzzleState.source);
+  });
+  document.getElementById('btn-pz-replay-missed')?.addEventListener('click', () => {
+    if (puzzleState.missed.length) startPuzzleBatch(puzzleState.missed, puzzleState.source);
+  });
+  document.getElementById('btn-pz-hint')?.addEventListener('click', () => {
+    const pz = currentPuzzle();
+    if (!pz || puzzleState.solvedCurrent) return;
+    puzzleState.hintSquare = pz.hint_square;
+    boardEl.querySelectorAll('.pz-hint-sq').forEach((el) => el.classList.remove('pz-hint-sq'));
+    const sqEl = boardEl.querySelector(`[data-sq="${pz.hint_square}"]`);
+    if (sqEl) sqEl.classList.add('pz-hint-sq');
+    setPuzzleFeedback(currentLang === 'en' ? pz.hint_en : pz.hint_el, 'hint');
+  });
+  document.getElementById('btn-pz-solution')?.addEventListener('click', () => {
+    const pz = currentPuzzle();
+    if (!pz) return;
+    puzzleState.hadWrongCurrent = true;
+    puzzleState.streak = 0;
+    if (!puzzleState.missed.some((m) => m.id === pz.id)) puzzleState.missed.push(pz);
+    state.bestMoveUci = pz.solution_uci;
+    renderArrows();
+    const lineTxt = (pz.pv_san && pz.pv_san.length) ? pz.pv_san.join(' ') : pz.solution_san;
+    setPuzzleFeedback(
+      currentLang === 'en'
+        ? `Solution: ${lineTxt} (instead of ${pz.played_san}).`
+        : `Λύση: ${lineTxt} (αντί για ${pz.played_san}).`,
+      'hint'
+    );
+    updatePuzzleStatsUI();
+  });
 
   // Initial boot
   renderBoard();

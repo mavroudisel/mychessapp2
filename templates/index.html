@@ -69,6 +69,10 @@
           <span aria-hidden="true">⚔️</span>
           <span data-i18n="menu_pair">Pair with real player</span>
         </button>
+        <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-menu-puzzles">
+          <span aria-hidden="true">🧩</span>
+          <span data-i18n="menu_puzzles">Γρίφοι από Παρτίδες</span>
+        </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-pgn" command="show-modal" commandfor="dialog-pgn">
           <span aria-hidden="true">📋</span>
           <span data-i18n="menu_pgn">PGN Review</span>
@@ -189,15 +193,18 @@
 
     <!-- Right Stage: AI Coach Panel + Eval Chart + Moves + Recap Feed -->
     <aside class="inspector-column" aria-label="AI Προπονητής και ιστορικό παρτίδων">
-      <div class="tablist tablist-3" role="tablist" aria-label="Καρτέλες επιθεώρησης">
+      <div class="tablist tablist-4" role="tablist" aria-label="Καρτέλες επιθεώρησης">
         <button type="button" role="tab" id="tab-coach" aria-selected="true" aria-controls="panel-coach" class="tab-btn active">
-          <span aria-hidden="true">✨</span> <span data-i18n="tab_coach">AI Coach</span>
+          <span aria-hidden="true">✨</span> <span data-i18n="tab_coach">Coach</span>
         </button>
         <button type="button" role="tab" id="tab-recap" aria-selected="false" aria-controls="panel-recap" class="tab-btn">
           <span aria-hidden="true">📰</span> <span data-i18n="tab_recap">Recap</span>
         </button>
+        <button type="button" role="tab" id="tab-puzzles" aria-selected="false" aria-controls="panel-puzzles" class="tab-btn">
+          <span aria-hidden="true">🧩</span> <span data-i18n="tab_puzzles">Γρίφοι</span>
+        </button>
         <button type="button" role="tab" id="tab-profile" aria-selected="false" aria-controls="panel-profile" class="tab-btn">
-          <span aria-hidden="true">🧬</span> <span data-i18n="tab_profile">Προφίλ Bot</span>
+          <span aria-hidden="true">🧬</span> <span data-i18n="tab_profile">Προφίλ</span>
         </button>
       </div>
 
@@ -349,7 +356,55 @@
         <div class="recap-grid" id="recap-grid"></div>
       </section>
 
-      <!-- Panel 3: Rich Trained Bot Profile & Stockfish Elo Report -->
+      <!-- Panel 3: Personalized Tactical Puzzle Session -->
+      <section id="panel-puzzles" role="tabpanel" aria-labelledby="tab-puzzles" class="panel-card hidden">
+        <div class="puzzle-stats-row" id="puzzle-stats-row">
+          <div class="pz-stat"><strong id="pz-stat-solved">0</strong><span data-i18n="pz_solved">Λυμένοι</span></div>
+          <div class="pz-stat"><strong id="pz-stat-streak">0</strong><span data-i18n="pz_streak">Σερί 🔥</span></div>
+          <div class="pz-stat"><strong id="pz-stat-acc">—</strong><span data-i18n="pz_acc">Ακρίβεια</span></div>
+          <div class="pz-stat"><strong id="pz-stat-progress">0/0</strong><span data-i18n="pz_progress">Πρόοδος</span></div>
+        </div>
+
+        <div id="puzzle-empty" class="fair-play-lock">
+          <div class="lock-icon" aria-hidden="true">🧩</div>
+          <h2 data-i18n="pz_empty_title">Γρίφοι από τις Παρτίδες σου</h2>
+          <p data-i18n="pz_empty_desc">Βρες τις χαμένες ευκαιρίες και διόρθωσε τα κρίσιμα λάθη από τις παρτίδες που έχεις παίξει και εκπαιδεύσει το bot (100% τοπικά με Stockfish, 0 tokens).</p>
+          <button type="button" class="btn btn-primary" id="btn-pz-start" style="margin-block-start:0.65rem" data-i18n="pz_start_btn">
+            🚀 Έναρξη Session Γρίφων
+          </button>
+        </div>
+
+        <div id="puzzle-active-card" class="puzzle-card hidden">
+          <div class="puzzle-card-head">
+            <span class="move-class-pill" id="pz-turn-pill">—</span>
+            <span class="source-tag" id="pz-source-tag">—</span>
+          </div>
+          <h3 class="puzzle-prompt" id="pz-prompt">—</h3>
+          <p class="puzzle-meta" id="pz-meta">—</p>
+          <div class="puzzle-feedback hidden" id="pz-feedback" role="status" aria-live="polite"></div>
+          <div class="puzzle-actions">
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-pz-hint" data-i18n="pz_hint">💡 Υπόδειξη</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-pz-solution" data-i18n="pz_solution">👁 Λύση</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pz-next" data-i18n="pz_next">Επόμενος →</button>
+          </div>
+        </div>
+
+        <div id="puzzle-summary-card" class="puzzle-summary hidden">
+          <div class="lock-icon" aria-hidden="true">🏆</div>
+          <h2 data-i18n="pz_done_title">Ολοκλήρωσες το Session!</h2>
+          <p id="pz-done-text"></p>
+          <div class="puzzle-actions" style="justify-content:center">
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-pz-replay-missed" data-i18n="pz_replay_missed">Επανάληψη λαθών</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pz-restart" data-i18n="pz_restart">Νέος γύρος</button>
+          </div>
+        </div>
+
+        <div class="puzzle-footer-bar">
+          <button type="button" class="btn btn-subtle btn-sm" id="btn-pz-refresh" data-i18n="pz_refresh">🔄 Νέοι γρίφοι από παρτίδες</button>
+        </div>
+      </section>
+
+      <!-- Panel 4: Rich Trained Bot Profile & Stockfish Elo Report -->
       <section id="panel-profile" role="tabpanel" aria-labelledby="tab-profile" class="panel-card hidden">
         <div id="profile-report-empty" class="fair-play-lock">
           <div class="lock-icon" aria-hidden="true">🧬</div>

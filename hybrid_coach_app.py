@@ -50,6 +50,8 @@ from opening_db import get_opening_db_stats, lookup_opening_position
 from player_style import (
     build_profile_from_pgns,
     evaluate_profile_with_stockfish,
+    extract_puzzles_from_candidates,
+    extract_puzzles_from_pgns,
     fetch_and_build_profile,
     fetch_specific_game_pgns,
     load_user_profile,
@@ -761,6 +763,116 @@ def create_app() -> Flask:
                 "onnx_loaded": bot_engine.has_onnx,
                 "target_username": (active or {}).get("username") or bot_engine.target_username,
                 "profile": summarize_profile(active),
+            }
+        )
+
+    @app.route("/api/puzzles")
+    def api_get_puzzles() -> Response:
+        """Return cached puzzles generated from the user's trained bot games (instant)."""
+        profile = _get_session_profile()
+        if profile and profile.get("puzzles"):
+            return jsonify(
+                {
+                    "ok": True,
+                    "source": "trained_games",
+                    "username": profile.get("username"),
+                    "puzzles": profile["puzzles"],
+                    "candidates_available": len(profile.get("puzzle_candidates") or []),
+                }
+            )
+        return jsonify(
+            {
+                "ok": True,
+                "source": "trained_games" if profile else "demo",
+                "username": (profile or {}).get("username"),
+                "puzzles": [],
+                "needs_generation": True,
+                "candidates_available": len((profile or {}).get("puzzle_candidates") or []),
+            }
+        )
+
+    @app.route("/api/puzzles/generate", methods=["POST"])
+    def api_generate_puzzles() -> Response:
+        """Extract personalized tactical puzzles from the user's trained games using Stockfish."""
+        data = request.get_json(silent=True) or {}
+        max_puzzles = max(3, min(20, int(data.get("max_puzzles", 12))))
+        if not analyzer.has_stockfish:
+            return jsonify({"error": "Απαιτείται Stockfish για την παραγωγή γρίφων."}), 503
+
+        profile = _get_session_profile()
+        puzzles: list[dict[str, Any]] = []
+        source = "demo"
+        username = (profile or {}).get("username") or ((session.get("lichess_user") or {}).get("username") or "")
+
+        if profile and (profile.get("puzzle_candidates") or []):
+            puzzles = extract_puzzles_from_candidates(
+                profile["puzzle_candidates"],
+                engine=analyzer._engine,
+                lock=analyzer._lock,
+                max_puzzles=max_puzzles,
+            )
+            source = "trained_games"
+            if puzzles:
+                profile["puzzles"] = puzzles
+                try:
+                    save_user_profile(profile)
+                except Exception:
+                    pass
+                _store_session_profile(profile)
+
+        # Backward compat: older trained profiles without saved puzzle_candidates -> fetch from Lichess
+        if not puzzles and username:
+            try:
+                tok = session.get("lichess_token")
+                headers = {"Accept": "application/x-chess-pgn"}
+                if tok:
+                    headers["Authorization"] = f"Bearer {tok}"
+                resp = requests.get(
+                    f"{LICHESS_API}/api/games/user/{username}",
+                    params={"max": 25, "opening": "true", "pgnInJson": "false"},
+                    headers=headers,
+                    timeout=18,
+                )
+                if resp.ok and resp.text.strip():
+                    puzzles = extract_puzzles_from_pgns(
+                        [resp.text],
+                        username=username,
+                        engine=analyzer._engine,
+                        lock=analyzer._lock,
+                        max_puzzles=max_puzzles,
+                    )
+                    source = "lichess_recent"
+                    if puzzles and profile:
+                        profile["puzzles"] = puzzles
+                        try:
+                            save_user_profile(profile)
+                        except Exception:
+                            pass
+                        _store_session_profile(profile)
+            except requests.RequestException:
+                pass
+
+        # Guest / fallback: generate sample tactical puzzles from curated DEMO_GAMES
+        if not puzzles:
+            demo_pgns = [g["pgn"] for g in DEMO_GAMES if g.get("pgn")]
+            puzzles = extract_puzzles_from_pgns(
+                demo_pgns,
+                username="",
+                engine=analyzer._engine,
+                lock=analyzer._lock,
+                max_puzzles=min(max_puzzles, 8),
+                min_drop_cp=110,
+            )
+            source = "demo"
+
+        _track("puzzles_generate", f"{source}:{len(puzzles)}")
+        return jsonify(
+            {
+                "ok": True,
+                "source": source,
+                "username": username or None,
+                "count": len(puzzles),
+                "puzzles": puzzles,
             }
         )
 

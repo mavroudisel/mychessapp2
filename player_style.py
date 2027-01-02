@@ -257,6 +257,9 @@ def build_profile_from_pgns(
     early_castle_games = 0
     total_plies = 0
     eval_samples: list[tuple[str, str]] = []  # (fen_before, uci_move)
+    puzzle_candidates: list[dict[str, Any]] = []
+    seen_pz_keys: set[tuple[str, str]] = set()
+    max_puzzle_candidates = 120
 
     for idx, (game, is_white, is_black) in enumerate(parsed_games):
         games_analyzed += 1
@@ -270,6 +273,11 @@ def build_profile_from_pgns(
         result_str = (game.headers.get("Result") or "*").strip()
         opening = (game.headers.get("Opening") or "Standard Chess").strip()
         opening_counts[opening] += 1
+        white_hdr = (game.headers.get("White") or "White").strip()
+        black_hdr = (game.headers.get("Black") or "Black").strip()
+        site_hdr = (game.headers.get("Site") or "").strip()
+        gid_match = re.search(r"lichess\.org/([a-zA-Z0-9]{8})", site_hdr)
+        game_id_hdr = gid_match.group(1) if gid_match else ""
 
         # Track W/D/L per opening and color
         for side_key, active, win_res, loss_res in (
@@ -289,6 +297,7 @@ def build_profile_from_pgns(
         board = game.board()
         player_castled = False
         player_castled_ply = 999
+        game_pz_count = 0
         for ply, move in enumerate(game.mainline_moves()):
             total_plies += 1
             mover_is_target = (board.turn == chess.WHITE and is_white) or (
@@ -324,6 +333,26 @@ def build_profile_from_pgns(
                 # Sample middlegame/late-opening moves uniformly for Stockfish quality rating
                 if len(eval_samples) < sample_positions_limit and ply >= 8 and ply % 5 == 0:
                     eval_samples.append((board.fen(), move.uci()))
+
+                # Collect compact candidates across ALL player moves (max 8 per game for variety)
+                if len(puzzle_candidates) < max_puzzle_candidates and game_pz_count < 8 and 4 <= ply <= 110:
+                    pk = (board.fen(), move.uci())
+                    if pk not in seen_pz_keys:
+                        seen_pz_keys.add(pk)
+                        opp_name = black_hdr if board.turn == chess.WHITE else white_hdr
+                        puzzle_candidates.append(
+                            {
+                                "fen": board.fen(),
+                                "played_uci": move.uci(),
+                                "played_san": board.san(move),
+                                "move_number": board.fullmove_number,
+                                "color": "white" if board.turn == chess.WHITE else "black",
+                                "opening": opening[:80],
+                                "opponent": opp_name[:40],
+                                "game_id": game_id_hdr[:16],
+                            }
+                        )
+                        game_pz_count += 1
 
             board.push(move)
 
@@ -376,6 +405,7 @@ def build_profile_from_pgns(
         "stockfish_eval": None,
         "recommendations": _build_recommendations(style_metrics, repertoire, None),
         "opening_book": book_weights,
+        "puzzle_candidates": puzzle_candidates,
         "_eval_samples": eval_samples,
     }
     return profile
@@ -526,6 +556,17 @@ def merge_profiles(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, 
     }
     sf_eval = incoming.get("stockfish_eval") or base.get("stockfish_eval")
 
+    merged_cands: list[dict[str, Any]] = []
+    seen_c: set[tuple[str, str]] = set()
+    for src in (incoming, base):
+        for c in src.get("puzzle_candidates") or []:
+            ck = (str(c.get("fen", "")), str(c.get("played_uci", "")))
+            if ck[0] and ck[1] and ck not in seen_c:
+                seen_c.add(ck)
+                merged_cands.append(c)
+            if len(merged_cands) >= 120:
+                break
+
     return {
         "username": incoming.get("username") or base.get("username") or "custom",
         "games_analyzed": g1 + g2,
@@ -540,7 +581,183 @@ def merge_profiles(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, 
         "stockfish_eval": sf_eval,
         "recommendations": _build_recommendations(style_metrics, repertoire, sf_eval),
         "opening_book": merged_book,
+        "puzzle_candidates": merged_cands,
     }
+
+
+_PIECE_HINT_EL = {
+    chess.PAWN: "πιόνι",
+    chess.KNIGHT: "ίππος",
+    chess.BISHOP: "αξιωματικός",
+    chess.ROOK: "πύργος",
+    chess.QUEEN: "βασίλισσα",
+    chess.KING: "βασιλιάς",
+}
+_PIECE_HINT_EN = {
+    chess.PAWN: "pawn",
+    chess.KNIGHT: "knight",
+    chess.BISHOP: "bishop",
+    chess.ROOK: "rook",
+    chess.QUEEN: "queen",
+    chess.KING: "king",
+}
+
+
+def extract_puzzles_from_candidates(
+    candidates: list[dict[str, Any]],
+    engine: chess.engine.SimpleEngine | None = None,
+    lock: Any = None,
+    max_puzzles: int = 12,
+    min_drop_cp: int = 135,
+    time_limit: float = 0.045,
+) -> list[dict[str, Any]]:
+    """Scan saved player-move candidates with Stockfish to extract real tactical puzzles."""
+    if not candidates or engine is None:
+        return []
+
+    found: list[dict[str, Any]] = []
+    seen_fens: set[str] = set()
+    # Scan up to 90 candidates so generation completes in ~3-5 seconds
+    for cand in candidates[:90]:
+        fen = str(cand.get("fen") or "")
+        played_uci = str(cand.get("played_uci") or "")
+        if not fen or not played_uci or fen in seen_fens:
+            continue
+        try:
+            board = chess.Board(fen)
+            played_mv = chess.Move.from_uci(played_uci)
+            if played_mv not in board.legal_moves:
+                continue
+            after = board.copy()
+            after.push(played_mv)
+
+            def _scan() -> tuple[int, int | None, int, int | None, list[str]]:
+                info_b = engine.analyse(board, chess.engine.Limit(time=time_limit))
+                info_a = engine.analyse(after, chess.engine.Limit(time=time_limit))
+                sb = info_b["score"].pov(board.turn)
+                sa = info_a["score"].pov(after.turn)
+                mb = sb.mate()
+                ma = sa.mate()
+                cp_b = sb.score(mate_score=5000) or 0
+                cp_a = -(sa.score(mate_score=5000) or 0)
+                pv = [m.uci() for m in (info_b.get("pv") or [])[:4]]
+                return int(cp_b), (int(mb) if mb is not None else None), int(cp_a), (int(ma) if ma is not None else None), pv
+
+            if lock is not None:
+                with lock:
+                    cp_b, mate_b, cp_a, mate_a, pv_uci = _scan()
+            else:
+                cp_b, mate_b, cp_a, mate_a, pv_uci = _scan()
+        except Exception:
+            continue
+
+        if not pv_uci:
+            continue
+        best_uci = pv_uci[0]
+        if best_uci == played_uci:
+            continue
+        drop_cp = max(0, cp_b - cp_a)
+        missed_mate = mate_b is not None and mate_b > 0 and (mate_a is None or mate_a >= 0)
+        if not missed_mate and drop_cp < min_drop_cp:
+            continue
+        # Skip already hopelessly lost or trivially crushing positions
+        if not missed_mate and (cp_b < -450 or cp_a > 450):
+            continue
+
+        try:
+            best_mv = chess.Move.from_uci(best_uci)
+            if best_mv not in board.legal_moves:
+                continue
+            best_san = board.san(best_mv)
+            piece = board.piece_at(best_mv.from_square)
+            piece_el = _PIECE_HINT_EL.get(piece.piece_type if piece else chess.PAWN, "κομμάτι")
+            piece_en = _PIECE_HINT_EN.get(piece.piece_type if piece else chess.PAWN, "piece")
+            from_sq = chess.square_name(best_mv.from_square)
+            pv_san: list[str] = []
+            tmp_b = board.copy()
+            for u in pv_uci[:4]:
+                mv_i = chess.Move.from_uci(u)
+                if mv_i in tmp_b.legal_moves:
+                    pv_san.append(tmp_b.san(mv_i))
+                    tmp_b.push(mv_i)
+                else:
+                    break
+        except Exception:
+            continue
+
+        seen_fens.add(fen)
+        found.append(
+            {
+                "fen": fen,
+                "color": cand.get("color") or ("white" if board.turn == chess.WHITE else "black"),
+                "move_number": int(cand.get("move_number") or board.fullmove_number),
+                "solution_uci": best_uci,
+                "solution_san": best_san,
+                "pv_san": pv_san,
+                "played_uci": played_uci,
+                "played_san": str(cand.get("played_san") or board.san(played_mv)),
+                "eval_before_cp": cp_b,
+                "eval_after_cp": cp_a,
+                "drop_cp": drop_cp,
+                "missed_mate": missed_mate,
+                "opening": str(cand.get("opening") or "Standard Chess"),
+                "opponent": str(cand.get("opponent") or "Opponent"),
+                "game_id": str(cand.get("game_id") or ""),
+                "hint_square": from_sq,
+                "hint_el": f"Δες πιο προσεκτικά το κομμάτι ({piece_el}) στο {from_sq}.",
+                "hint_en": f"Look closely at your {piece_en} on {from_sq}.",
+                "severity": "blunder" if (drop_cp >= 220 or missed_mate) else "mistake",
+            }
+        )
+        if len(found) >= max_puzzles * 2:
+            break
+
+    # Prioritize missed mates and crisp tactical swings, diversified across games
+    found.sort(key=lambda p: (1 if p["missed_mate"] else 0, min(p["drop_cp"], 1200)), reverse=True)
+    selected: list[dict[str, Any]] = []
+    game_counts: Counter[str] = Counter()
+    for pz in found:
+        gk = pz["game_id"] or pz["opening"]
+        if game_counts[gk] >= 2 and len(found) > max_puzzles:
+            continue
+        selected.append(pz)
+        game_counts[gk] += 1
+        if len(selected) >= max_puzzles:
+            break
+    if len(selected) < max_puzzles:
+        for pz in found:
+            if pz not in selected:
+                selected.append(pz)
+            if len(selected) >= max_puzzles:
+                break
+
+    for i, pz in enumerate(selected, start=1):
+        pz["id"] = f"pz_{i}"
+    return selected
+
+
+def extract_puzzles_from_pgns(
+    pgn_texts: list[str],
+    username: str = "",
+    engine: chess.engine.SimpleEngine | None = None,
+    lock: Any = None,
+    max_puzzles: int = 12,
+    min_drop_cp: int = 130,
+) -> list[dict[str, Any]]:
+    """Collect candidates from raw PGN strings and extract Stockfish tactical puzzles."""
+    temp_profile = build_profile_from_pgns(
+        pgn_texts,
+        username=username,
+        learn_both_if_unmatched=not bool(username),
+        sample_positions_limit=0,
+    )
+    return extract_puzzles_from_candidates(
+        temp_profile.get("puzzle_candidates") or [],
+        engine=engine,
+        lock=lock,
+        max_puzzles=max_puzzles,
+        min_drop_cp=min_drop_cp,
+    )
 
 
 def extract_lichess_game_id(raw: str) -> str | None:

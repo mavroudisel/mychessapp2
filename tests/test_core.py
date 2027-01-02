@@ -353,6 +353,47 @@ class TestPlayerStyleProfile(unittest.TestCase):
         finally:
             app.extensions["cleanup"]()
 
+    def test_puzzles_from_trained_games_endpoints(self) -> None:
+        from hybrid_coach_app import create_app
+
+        app = create_app()
+        app.config["TESTING"] = True
+        try:
+            client = app.test_client()
+            # Train a profile containing a real legal tactical blunder (White hangs Q on move 4)
+            blunder_pgn = (
+                '[White "pz_user"]\n[Black "opp"]\n[Opening "Italian Game"]\n'
+                '[Site "https://lichess.org/AbCdEf99"]\n\n'
+                '1. e4 e5 2. Bc4 Nc6 3. Qh5 g6 4. Qxe5+ Nxe5 0-1'
+            )
+            r_tr = client.post(
+                "/api/bot/train-profile",
+                json={"username": "pz_user", "pgns": [blunder_pgn], "merge": False},
+            )
+            self.assertEqual(r_tr.status_code, 200)
+
+            r_gen = client.post("/api/puzzles/generate", json={"max_puzzles": 5})
+            self.assertEqual(r_gen.status_code, 200)
+            body = r_gen.get_json()
+            self.assertTrue(body["ok"])
+            self.assertEqual(body["source"], "trained_games")
+            self.assertGreaterEqual(len(body["puzzles"]), 1)
+            pz = body["puzzles"][0]
+            self.assertIn("fen", pz)
+            self.assertIn("solution_uci", pz)
+            self.assertIn("played_san", pz)
+            self.assertIn("hint_square", pz)
+            self.assertNotEqual(pz["solution_uci"], pz["played_uci"])
+
+            r_get = client.get("/api/puzzles")
+            self.assertEqual(r_get.status_code, 200)
+            self.assertGreaterEqual(len(r_get.get_json()["puzzles"]), 1)
+        finally:
+            p = Path("user_profiles/pz_user.json")
+            if p.exists():
+                p.unlink()
+            app.extensions["cleanup"]()
+
 
 def tearDownModule() -> None:
     import hybrid_coach_app
