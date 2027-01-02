@@ -779,7 +779,7 @@ def fetch_specific_game_pgns(
     timeout: int = 20,
 ) -> list[str]:
     """Download PGNs for specific Lichess game IDs."""
-    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "cloud-hybrid-smart-bot/1.0"}
+    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)"}
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"
     pgns: list[str] = []
@@ -819,7 +819,7 @@ def fetch_and_build_profile(
 
     headers = {
         "Accept": "application/x-ndjson",
-        "User-Agent": "cloud-hybrid-smart-bot/1.0",
+        "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)",
     }
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"

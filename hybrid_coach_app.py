@@ -413,7 +413,7 @@ def create_app() -> Flask:
 
     def _lichess_headers() -> dict[str, str]:
         token = session.get("lichess_token")
-        headers = {"User-Agent": "cloud-hybrid-smart-bot/1.0"}
+        headers = {"User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         return headers

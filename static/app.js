@@ -2626,10 +2626,19 @@
     }
     recapNextUntil = data.next_until || null;
 
+    if (!append && username) {
+      try { localStorage.setItem('chess_recap_username', username); } catch {}
+      const inp = document.getElementById('recap-username-input');
+      if (inp && !inp.value.trim()) inp.value = username;
+    }
     recapSourceNote.textContent =
       data.source === 'lichess'
         ? `Πρόσφατες παρτίδες από Lichess για @${data.username} (τίκαρε όσες θέλεις για εκπαίδευση bot)`
-        : 'Ενδεικτικές παρτίδες Demo (τίκαρε όσες θέλεις για εκπαίδευση bot ή βάλε Lichess username).';
+        : data.source === 'demo_empty'
+          ? `Δεν βρέθηκαν παρτίδες για @${data.username} στο Lichess — προβάλλονται demo.`
+          : data.source === 'demo_fallback'
+            ? `Προσωρινή αδυναμία φόρτωσης από Lichess για @${data.username} — προβάλλονται demo.`
+            : 'Συνδέσου με Lichess ή γράψε το username σου για να δεις τις δικές σου παρτίδες.';
 
     for (const [idx, g] of (data.games || []).entries()) {
       const gKey = g.id || `${g.white}-${g.black}-${g.date}`;
@@ -3880,7 +3889,10 @@
   // Initial boot
   renderBoard();
   loadHealth();
-  loadRecapFeed(body.dataset.username || '');
+  const savedRecapUser = (() => {
+    try { return localStorage.getItem('chess_recap_username') || ''; } catch { return ''; }
+  })();
+  loadRecapFeed(body.dataset.username || savedRecapUser || '');
   attachLichessLiveDiscovery();
 
   // Open post-login bot training modal automatically right after Lichess OAuth callback

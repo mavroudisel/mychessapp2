@@ -551,7 +551,7 @@ class LichessBotWorker:
         self.bot_username = bot_username
         self.headers = {
             "Authorization": f"Bearer {token}",
-            "User-Agent": "cloud-hybrid-smart-bot/1.0",
+            "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)",
         }
         self._stop_event = threading.Event()
         self._active_games: set[str] = set()

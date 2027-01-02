@@ -75,7 +75,7 @@ def exchange_code_for_token(
     resp = requests.post(
         LICHESS_TOKEN_URL,
         data=payload,
-        headers={"Accept": "application/json", "User-Agent": "cloud-hybrid-smart-bot/1.0"},
+        headers={"Accept": "application/json", "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)"},
         timeout=timeout,
     )
     resp.raise_for_status()
@@ -89,7 +89,7 @@ def revoke_token(access_token: str, timeout: int = 10) -> bool:
             LICHESS_TOKEN_URL,
             headers={
                 "Authorization": f"Bearer {access_token}",
-                "User-Agent": "cloud-hybrid-smart-bot/1.0",
+                "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)",
             },
             timeout=timeout,
         )
@@ -105,7 +105,7 @@ def fetch_account_profile(access_token: str, timeout: int = 15) -> dict[str, Any
         headers={
             "Authorization": f"Bearer {access_token}",
             "Accept": "application/json",
-            "User-Agent": "cloud-hybrid-smart-bot/1.0",
+            "User-Agent": "ChessCoachAI/1.0 (+https://chesscoach-drama.duckdns.org)",
         },
         timeout=timeout,
     )
