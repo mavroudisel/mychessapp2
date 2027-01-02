@@ -220,6 +220,21 @@
             </button>
           </div>
 
+          <div class="ai-upgrade-banner hidden" id="ai-upgrade-banner" role="region" aria-label="Αναβάθμιση σχολιασμού AI">
+            <div class="ai-upgrade-copy">
+              <strong>✨ <span data-i18n="upgrade_title">Λειτουργία χωρίς tokens</span></strong>
+              <p data-i18n="upgrade_desc">Ξεκινάς δωρεάν με Stockfish + βάση PGN (0 tokens). Θέλεις να εισάγεις τον δικό σου λογαριασμό AI (Gemini API Key) για αναβαθμισμένη κριτική παρτίδας και κινήσεων;</p>
+            </div>
+            <div class="ai-upgrade-actions">
+              <button type="button" class="btn btn-accent btn-sm" id="btn-upgrade-open-key" command="show-modal" commandfor="dialog-gemini-key" data-i18n="btn_upgrade_connect">
+                🔑 Εισαγωγή AI
+              </button>
+              <button type="button" class="btn btn-subtle btn-xs" id="btn-upgrade-dismiss" data-i18n="btn_not_now">
+                Όχι τώρα
+              </button>
+            </div>
+          </div>
+
           <div class="bot-countdown-bar hidden" id="bot-countdown-bar" role="status" aria-live="polite">
             <div class="bot-countdown-row">
               <span id="bot-countdown-text">⏳ Διάβασε την κριτική σου…</span>
@@ -442,7 +457,7 @@
         </label>
         <label class="inline-check">
           <input type="checkbox" name="use_llm">
-          <span>Χρήση Gemini Flash για τα σημαντικά λάθη (αν υπάρχει API key)</span>
+          <span data-i18n="pgn_llm_chk">Αναβάθμιση κριτικής με το δικό σου AI / Gemini Key (0 server tokens)</span>
         </label>
         <div class="dialog-actions">
           <button type="submit" class="btn btn-primary">Ανάλυση Παρτίδας</button>
@@ -492,7 +507,7 @@
         </form>
       </div>
       <p class="dialog-lead" id="gemini-dlg-desc" data-i18n="gemini_dlg_desc">
-        Για προστασία από χρεώσεις, η εφαρμογή σταματά αυτόματα τη χρήση του server Gemini API μόλις ξεπεραστεί το <strong>1/3 του δωρεάν ημερήσιου ορίου</strong> και συνεχίζει δωρεάν με τον τοπικό προπονητή &amp; τη βάση PGN.
+        Η εφαρμογή ξεκινά <strong>χωρίς χρήση tokens</strong> (Stockfish + βάση PGN). Αν θέλεις πιο πλούσια, φυσική ανάλυση παρτίδας και κινήσεων, μπορείς να συνδέσεις το δικό σου δωρεάν Gemini API Key.
       </p>
       <div class="gemini-account-note">
         <strong>ℹ️ Σύνδεση με λογαριασμό Gemini vs API Key</strong>

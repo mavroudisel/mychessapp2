@@ -630,11 +630,18 @@ def create_app() -> Flask:
             return user_gemini_keys.get(kid, "")
 
     def _resolve_gemini_key_and_guard() -> tuple[str, bool, dict[str, Any]]:
-        """Return (api_key, is_user_key, quota_status). Stops server key at 1/3 free-tier cap."""
+        """Return (api_key, is_user_key, quota_status).
+
+        Starts token-free by default: only uses the user's own session key unless
+        ALLOW_SERVER_GEMINI=1 is explicitly set in the environment (still capped at 1/3).
+        """
         quota = get_llm_quota_status()
         user_key = _get_session_gemini_key()
         if user_key:
             return user_key, True, quota
+        allow_server = os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1"
+        if not allow_server:
+            return "", False, quota
         server_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not server_key:
             return "", False, quota
@@ -655,16 +662,21 @@ def create_app() -> Flask:
     def api_llm_quota() -> Response:
         quota = get_llm_quota_status()
         has_user_key = bool(_get_session_gemini_key())
+        allow_server = os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1"
         server_configured = bool(os.getenv("GEMINI_API_KEY", "").strip())
+        server_active = allow_server and server_configured and not quota["guard_triggered"]
         return jsonify(
             {
                 "quota": quota,
                 "has_user_key": has_user_key,
+                "server_gemini_enabled": allow_server,
                 "server_key_configured": server_configured,
                 "active_mode": "user_key"
                 if has_user_key
-                else ("server_key" if (server_configured and not quota["guard_triggered"]) else "rule_based"),
-                "message": _quota_warning_message(quota) if (quota["guard_triggered"] and not has_user_key) else None,
+                else ("server_key" if server_active else "free_local"),
+                "message": _quota_warning_message(quota)
+                if (allow_server and server_configured and quota["guard_triggered"] and not has_user_key)
+                else None,
             }
         )
 
@@ -708,6 +720,7 @@ def create_app() -> Flask:
                 "onnx_loaded": bot_engine.has_onnx,
                 "onnx_model_path": str(bot_engine.model_path),
                 "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+                "server_gemini_enabled": os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1",
                 "user_gemini_configured": bool(_get_session_gemini_key()),
                 "llm_quota": get_llm_quota_status(),
                 "gemini_model": os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
@@ -1540,7 +1553,13 @@ def create_app() -> Flask:
                     if odb_hit:
                         facts["opening_db"] = odb_hit
                     resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
-                    quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
+                    allow_server = os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1"
+                    quota_blocked = bool(
+                        allow_server
+                        and quota["guard_triggered"]
+                        and not is_user_key
+                        and os.getenv("GEMINI_API_KEY", "").strip()
+                    )
                     coach = (
                         generate_coach_comment(facts, api_key=resolved_key)
                         if use_llm
@@ -1622,7 +1641,13 @@ def create_app() -> Flask:
         }
 
         resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
-        quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
+        allow_server = os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1"
+        quota_blocked = bool(
+            allow_server
+            and quota["guard_triggered"]
+            and not is_user_key
+            and os.getenv("GEMINI_API_KEY", "").strip()
+        )
         res = generate_chat_reply(
             user_message=user_msg,
             context=context,
@@ -1748,7 +1773,13 @@ def create_app() -> Flask:
         move_totals = {"white": 0, "black": 0}
         llm_calls_used = 0
         resolved_key, is_user_key, quota = _resolve_gemini_key_and_guard()
-        quota_blocked = bool(quota["guard_triggered"] and not is_user_key and os.getenv("GEMINI_API_KEY", "").strip())
+        allow_server = os.getenv("ALLOW_SERVER_GEMINI", "0").strip() == "1"
+        quota_blocked = bool(
+            allow_server
+            and quota["guard_triggered"]
+            and not is_user_key
+            and os.getenv("GEMINI_API_KEY", "").strip()
+        )
 
         for idx, move in enumerate(moves, start=1):
             board_before = board.copy()

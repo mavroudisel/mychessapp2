@@ -168,6 +168,8 @@
   const critiqueFeedCount = document.getElementById('critique-feed-count');
   const quotaGuardBanner = document.getElementById('quota-guard-banner');
   const quotaGuardText = document.getElementById('quota-guard-text');
+  const aiUpgradeBanner = document.getElementById('ai-upgrade-banner');
+  const btnUpgradeDismiss = document.getElementById('btn-upgrade-dismiss');
   const movesListEl = document.getElementById('moves-list');
   const movesCountEl = document.getElementById('moves-count');
   const evalChartEl = document.getElementById('eval-chart');
@@ -553,7 +555,12 @@
       critique_history: '📜 Ιστορικό Κριτικής (Scroll)',
       btn_manage_gemini_key: '🔑 Προσωπικό Gemini API Key',
       gemini_dlg_title: '🔑 Προσωπικό Gemini API Key',
-      gemini_dlg_desc: 'Για προστασία από χρεώσεις, η εφαρμογή σταματά αυτόματα τη χρήση του server Gemini API μόλις ξεπεραστεί το 1/3 του δωρεάν ημερήσιου ορίου και συνεχίζει δωρεάν με τον τοπικό προπονητή & τη βάση PGN.',
+      gemini_dlg_desc: 'Η εφαρμογή ξεκινά χωρίς χρήση tokens (Stockfish + βάση PGN). Αν θέλεις πιο πλούσια, φυσική ανάλυση παρτίδας και κινήσεων, μπορείς να συνδέσεις το δικό σου δωρεάν Gemini API Key.',
+      upgrade_title: 'Λειτουργία χωρίς tokens',
+      upgrade_desc: 'Ξεκινάς δωρεάν με Stockfish + βάση PGN (0 tokens). Θέλεις να εισάγεις τον δικό σου λογαριασμό AI (Gemini API Key) για αναβαθμισμένη κριτική παρτίδας και κινήσεων;',
+      btn_upgrade_connect: '🔑 Εισαγωγή AI',
+      btn_not_now: 'Όχι τώρα',
+      pgn_llm_chk: 'Αναβάθμιση κριτικής με το δικό σου AI / Gemini Key (0 server tokens)',
       btn_remove_key: 'Αφαίρεση Key',
       btn_continue_free: 'Συνέχεια δωρεάν (0 tokens)',
       btn_save_key: 'Ενεργοποίηση Key',
@@ -613,7 +620,12 @@
       critique_history: '📜 Critique History (Scroll)',
       btn_manage_gemini_key: '🔑 Personal Gemini API Key',
       gemini_dlg_title: '🔑 Personal Gemini API Key',
-      gemini_dlg_desc: 'To avoid charges, the server Gemini API pauses automatically at 1/3 of the free daily quota and continues free with the local coach & PGN database.',
+      gemini_dlg_desc: 'The app starts with zero token usage (Stockfish + PGN database). Connect your own free Gemini API Key anytime for richer, upgraded game and move commentary.',
+      upgrade_title: 'Token-free mode',
+      upgrade_desc: 'You are running free with Stockfish + PGN database (0 tokens). Want to connect your own AI account (Gemini API Key) for upgraded game and move commentary?',
+      btn_upgrade_connect: '🔑 Add AI Key',
+      btn_not_now: 'Not now',
+      pgn_llm_chk: 'Upgrade review with your own AI / Gemini Key (0 server tokens)',
       btn_remove_key: 'Remove Key',
       btn_continue_free: 'Continue free (0 tokens)',
       btn_save_key: 'Activate Key',
@@ -2487,11 +2499,11 @@
       : '—';
     const llmStatus = h.user_gemini_configured
       ? `✅ Προσωπικό Gemini Key ενεργό (${h.gemini_model})`
-      : (h.gemini_configured
+      : (h.server_gemini_enabled && h.gemini_configured
           ? (qInfo && qInfo.guard_triggered
               ? `🛑 Server Key σε παύση (όριο 1/3: ${quotaText})`
               : `✅ ${h.gemini_model} · ${quotaText}`)
-          : `⚠️ Χωρίς API key (${h.gemini_model} ανενεργό → rule-based EL)`);
+          : '🆓 Χωρίς tokens (Stockfish + Βάση PGN) — προαιρετικό δικό σου Gemini Key');
     const rows = [
       ['Bot Username', `@${h.bot_username}`],
       ['Stockfish', h.stockfish_available ? `✅ ${h.stockfish_path}` : '⚠️ Δεν βρέθηκε (fallback)'],
@@ -2503,10 +2515,16 @@
     ];
     const removeKeyBtn = document.getElementById('btn-remove-gemini-key');
     if (removeKeyBtn) removeKeyBtn.classList.toggle('hidden', !h.user_gemini_configured);
-    if (qInfo && qInfo.guard_triggered && !h.user_gemini_configured && h.gemini_configured) {
+    const serverEnabled = Boolean(h.server_gemini_enabled && h.gemini_configured);
+    if (qInfo && qInfo.guard_triggered && !h.user_gemini_configured && serverEnabled) {
       applyQuotaBanner({ quota_guard_triggered: true, quota: qInfo });
-    } else if (quotaGuardBanner && (!qInfo || !qInfo.guard_triggered || h.user_gemini_configured)) {
-      quotaGuardBanner.classList.add('hidden');
+      if (aiUpgradeBanner) aiUpgradeBanner.classList.add('hidden');
+    } else {
+      if (quotaGuardBanner) quotaGuardBanner.classList.add('hidden');
+      const dismissed = sessionStorage.getItem('ai_upgrade_dismissed') === '1';
+      if (aiUpgradeBanner) {
+        aiUpgradeBanner.classList.toggle('hidden', Boolean(h.user_gemini_configured || serverEnabled || dismissed));
+      }
     }
     for (const [k, v] of rows) {
       const div = document.createElement('div');
@@ -2653,6 +2671,7 @@
           if (geminiInput) geminiInput.value = '';
           state.quotaAlertShown = false;
           if (quotaGuardBanner) quotaGuardBanner.classList.add('hidden');
+          if (aiUpgradeBanner) aiUpgradeBanner.classList.add('hidden');
           if (geminiRemoveBtn) geminiRemoveBtn.classList.remove('hidden');
           showToast('🔑 Το προσωπικό σου Gemini API key ενεργοποιήθηκε!');
           loadHealth();
@@ -2673,6 +2692,12 @@
   }
   if (geminiFreeBtn && geminiDlg) {
     geminiFreeBtn.addEventListener('click', () => geminiDlg.close());
+  }
+  if (btnUpgradeDismiss && aiUpgradeBanner) {
+    btnUpgradeDismiss.addEventListener('click', () => {
+      sessionStorage.setItem('ai_upgrade_dismissed', '1');
+      aiUpgradeBanner.classList.add('hidden');
+    });
   }
 
   // --- Interactive AI Coach Chat (grounded in Stockfish 19 + Gemini / Rule-based) ---

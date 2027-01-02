@@ -2252,6 +2252,46 @@ textarea {
   font-size: 0.72rem;
 }
 
+/* Friendly zero-token AI upgrade prompt */
+.ai-upgrade-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklab, var(--cls-brilliant) 42%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--cls-brilliant) 11%, var(--surface-alt)),
+    color-mix(in oklab, var(--accent) 8%, var(--surface-alt))
+  );
+  font-size: 0.82rem;
+}
+
+.ai-upgrade-copy {
+  flex: 1 1 210px;
+}
+
+.ai-upgrade-copy strong {
+  display: block;
+  margin-block-end: 0.15rem;
+  color: var(--text);
+}
+
+.ai-upgrade-copy p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.42;
+}
+
+.ai-upgrade-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .gemini-account-note {
   margin-block: 0.65rem 0.85rem;
   padding: 0.75rem 0.9rem;
