@@ -24,6 +24,7 @@ import os
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any
 
@@ -164,6 +165,8 @@ class CoachAnalysisEngine:
         self.stockfish_path = find_stockfish_binary(stockfish_path)
         self._engine: chess.engine.SimpleEngine | None = None
         self._lock = threading.Lock()
+        self._eval_cache: "OrderedDict[tuple[str, bool, int, int | None, bool], dict[str, Any]]" = OrderedDict()
+        self._cache_max = 1024
         self._init_engine()
 
     @property
@@ -272,6 +275,18 @@ class CoachAnalysisEngine:
             return {"cp": 0, "mate": None, "pv_uci": [], "best_move_uci": None, "engine": "terminal"}
 
         if self._engine is not None:
+            cache_key = (
+                board.board_fen(),
+                board.turn,
+                board.castling_rights,
+                board.ep_square,
+                board.halfmove_clock >= 90,
+            )
+            with self._lock:
+                cached = self._eval_cache.get(cache_key)
+                if cached is not None:
+                    self._eval_cache.move_to_end(cache_key)
+                    return dict(cached)
             limit = chess.engine.Limit(
                 time=time_limit if time_limit is not None else STOCKFISH_TIME_LIMIT,
                 depth=STOCKFISH_DEPTH,
@@ -283,13 +298,18 @@ class CoachAnalysisEngine:
                     mate = score_pov.mate()
                     cp = score_pov.score(mate_score=10_000)
                     pv_moves = [m.uci() for m in (info.get("pv") or [])[:6]]
-                    return {
+                    res = {
                         "cp": int(cp if cp is not None else 0),
                         "mate": int(mate) if mate is not None else None,
                         "pv_uci": pv_moves,
                         "best_move_uci": pv_moves[0] if pv_moves else None,
                         "engine": "stockfish",
                     }
+                    self._eval_cache[cache_key] = res
+                    self._eval_cache.move_to_end(cache_key)
+                    if len(self._eval_cache) > self._cache_max:
+                        self._eval_cache.popitem(last=False)
+                    return dict(res)
                 except Exception as exc:
                     logger.warning("Stockfish analyze error (%s); using fallback.", exc)
 
@@ -1732,11 +1752,11 @@ def create_app() -> Flask:
         if not analyzer.has_stockfish:
             review_time = 0.0
         elif len(moves) > 120:
-            review_time = 0.045
+            review_time = 0.04
         elif len(moves) > 70:
-            review_time = 0.075
+            review_time = 0.06
         else:
-            review_time = 0.11
+            review_time = 0.08
         prev_eval = analyzer.analyze(board, time_limit=review_time)
 
         steps: list[dict[str, Any]] = [

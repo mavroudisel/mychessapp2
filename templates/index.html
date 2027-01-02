@@ -297,24 +297,26 @@
             <svg id="eval-chart" class="eval-chart" viewBox="0 0 400 84" preserveAspectRatio="none" role="img" aria-label="Γράφημα αξιολόγησης παρτίδας"></svg>
           </div>
 
-          <!-- Interactive AI Coach Chat (grounded in Stockfish 19 — hidden during Fair Play) -->
-          <section class="coach-chat-box" id="coach-chat-box" aria-label="Συζήτηση με τον AI Coach">
-            <div class="section-mini-title">
+          <!-- Clean collapsible Interactive AI Coach Chat (opens on demand for an airy UI) -->
+          <details class="clean-fold" id="chat-fold">
+            <summary class="clean-fold-summary">
               <span data-i18n="chat_title">💬 Συζήτηση με AI Coach</span>
               <span class="muted-hint" id="chat-source-hint">Stockfish + AI</span>
-            </div>
-            <div class="chat-quick-chips" id="chat-quick-chips">
-              <button type="button" class="chat-chip" data-q="Τι να παίξω εδώ και γιατί;">Τι να παίξω;</button>
-              <button type="button" class="chat-chip" data-q="Ποιο είναι το στρατηγικό πλάνο της θέσης;">Ποιο είναι το πλάνο;</button>
-              <button type="button" class="chat-chip" data-q="Υπάρχει κάποια απειλή ή κρεμασμένο κομμάτι;">Απειλές;</button>
-            </div>
-            <div class="chat-messages" id="chat-messages" role="log" aria-live="polite"></div>
-            <form class="chat-form" id="chat-form">
-              <label for="chat-input" class="visually-hidden">Ερώτηση στον AI Coach</label>
-              <input type="text" id="chat-input" placeholder="Ρώτησε για τη θέση, το πλάνο ή την κίνηση…" autocomplete="off">
-              <button type="submit" class="btn btn-accent" id="chat-send-btn" aria-label="Αποστολή">➤</button>
-            </form>
-          </section>
+            </summary>
+            <section class="coach-chat-box" id="coach-chat-box" aria-label="Συζήτηση με τον AI Coach">
+              <div class="chat-quick-chips" id="chat-quick-chips">
+                <button type="button" class="chat-chip" data-q="Τι να παίξω εδώ και γιατί;">Τι να παίξω;</button>
+                <button type="button" class="chat-chip" data-q="Ποιο είναι το στρατηγικό πλάνο της θέσης;">Ποιο είναι το πλάνο;</button>
+                <button type="button" class="chat-chip" data-q="Υπάρχει κάποια απειλή ή κρεμασμένο κομμάτι;">Απειλές;</button>
+              </div>
+              <div class="chat-messages" id="chat-messages" role="log" aria-live="polite"></div>
+              <form class="chat-form" id="chat-form">
+                <label for="chat-input" class="visually-hidden">Ερώτηση στον AI Coach</label>
+                <input type="text" id="chat-input" placeholder="Ρώτησε για τη θέση, το πλάνο ή την κίνηση…" autocomplete="off">
+                <button type="submit" class="btn btn-accent" id="chat-send-btn" aria-label="Αποστολή">➤</button>
+              </form>
+            </section>
+          </details>
         </div>
 
         <div class="moves-section">

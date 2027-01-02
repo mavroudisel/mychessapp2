@@ -20,6 +20,8 @@ import argparse
 import logging
 import sqlite3
 import sys
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,41 @@ import chess.pgn
 logging.getLogger("chess.pgn").setLevel(logging.CRITICAL)
 
 DEFAULT_DB_PATH = Path("user_profiles") / "opening_db.sqlite"
+
+# Persistent read-only SQLite handles per thread + small LRU cache for instant lookups
+_THREAD_LOCAL = threading.local()
+_LOOKUP_CACHE: "OrderedDict[tuple[str, str, int, int], dict[str, Any] | None]" = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+_CACHE_MAX = 1024
+
+
+def _get_ro_conn(db_path: Path) -> sqlite3.Connection | None:
+    if not db_path.exists():
+        return None
+    try:
+        mtime = db_path.stat().st_mtime_ns
+    except OSError:
+        return None
+    conns: dict[str, tuple[int, sqlite3.Connection]] = getattr(_THREAD_LOCAL, "ro_conns", {})
+    key = str(db_path.resolve())
+    cached = conns.get(key)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    if cached:
+        try:
+            cached[1].close()
+        except sqlite3.Error:
+            pass
+    try:
+        conn = sqlite3.connect(f"file:{key}?mode=ro", uri=True, timeout=3.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA cache_size = -8000;")
+        conn.execute("PRAGMA mmap_size = 67108864;")
+        conns[key] = (mtime, conn)
+        _THREAD_LOCAL.ro_conns = conns
+        return conn
+    except sqlite3.Error:
+        return None
 
 
 def position_key(board: chess.Board) -> str:
@@ -284,63 +321,78 @@ def lookup_opening_position(
     db_path: Path = DEFAULT_DB_PATH,
     limit: int = 6,
 ) -> dict[str, Any] | None:
-    """Instant O(1) lookup of theory moves, W/D/L %, ECO, and human PGN comments."""
+    """Instant cached O(1) lookup of theory moves, W/D/L %, ECO, and human PGN comments."""
     if not db_path.exists() or board.fullmove_number > 30:
         return None
-    pos_k = position_key(board)
     try:
-        conn = sqlite3.connect(str(db_path))
-        conn.row_factory = sqlite3.Row
-        try:
-            rows = conn.execute(
-                """
-                SELECT uci, san, games, white_wins, draws, black_wins, elo_sum, elo_count, eco, opening, comment
-                FROM opening_moves
-                WHERE pos_key = ?
-                ORDER BY games DESC
-                LIMIT ?
-                """,
-                (pos_k, limit),
-            ).fetchall()
-        finally:
-            conn.close()
+        mtime = db_path.stat().st_mtime_ns
+    except OSError:
+        return None
+    pos_k = position_key(board)
+    cache_key = (str(db_path), pos_k, mtime, limit)
+    with _CACHE_LOCK:
+        if cache_key in _LOOKUP_CACHE:
+            _LOOKUP_CACHE.move_to_end(cache_key)
+            return _LOOKUP_CACHE[cache_key]
+
+    conn = _get_ro_conn(db_path)
+    if conn is None:
+        return None
+    try:
+        rows = conn.execute(
+            """
+            SELECT uci, san, games, white_wins, draws, black_wins, elo_sum, elo_count, eco, opening, comment
+            FROM opening_moves
+            WHERE pos_key = ?
+            ORDER BY games DESC
+            LIMIT ?
+            """,
+            (pos_k, limit),
+        ).fetchall()
     except sqlite3.Error:
         return None
 
+    result: dict[str, Any] | None
     if not rows:
-        return None
+        result = None
+    else:
+        total_games = sum(int(r["games"]) for r in rows)
+        moves: list[dict[str, Any]] = []
+        eco = ""
+        opening = ""
+        for r in rows:
+            g = max(1, int(r["games"]))
+            if not eco and r["eco"]:
+                eco = r["eco"]
+            if not opening and r["opening"]:
+                opening = r["opening"]
+            avg_elo = int(r["elo_sum"] // r["elo_count"]) if int(r["elo_count"]) > 0 else None
+            moves.append(
+                {
+                    "uci": r["uci"],
+                    "san": r["san"],
+                    "games": int(r["games"]),
+                    "share_pct": round((int(r["games"]) / max(1, total_games)) * 100.0, 1),
+                    "white_win_pct": round((int(r["white_wins"]) / g) * 100.0, 1),
+                    "draw_pct": round((int(r["draws"]) / g) * 100.0, 1),
+                    "black_win_pct": round((int(r["black_wins"]) / g) * 100.0, 1),
+                    "avg_elo": avg_elo,
+                    "comment": r["comment"] or "",
+                }
+            )
+        result = {
+            "total_games": total_games,
+            "eco": eco,
+            "opening": opening,
+            "moves": moves,
+        }
 
-    total_games = sum(int(r["games"]) for r in rows)
-    moves: list[dict[str, Any]] = []
-    eco = ""
-    opening = ""
-    for r in rows:
-        g = max(1, int(r["games"]))
-        if not eco and r["eco"]:
-            eco = r["eco"]
-        if not opening and r["opening"]:
-            opening = r["opening"]
-        avg_elo = int(r["elo_sum"] // r["elo_count"]) if int(r["elo_count"]) > 0 else None
-        moves.append(
-            {
-                "uci": r["uci"],
-                "san": r["san"],
-                "games": int(r["games"]),
-                "share_pct": round((int(r["games"]) / max(1, total_games)) * 100.0, 1),
-                "white_win_pct": round((int(r["white_wins"]) / g) * 100.0, 1),
-                "draw_pct": round((int(r["draws"]) / g) * 100.0, 1),
-                "black_win_pct": round((int(r["black_wins"]) / g) * 100.0, 1),
-                "avg_elo": avg_elo,
-                "comment": r["comment"] or "",
-            }
-        )
-
-    return {
-        "total_games": total_games,
-        "eco": eco,
-        "opening": opening,
-        "moves": moves,
-    }
+    with _CACHE_LOCK:
+        _LOOKUP_CACHE[cache_key] = result
+        _LOOKUP_CACHE.move_to_end(cache_key)
+        while len(_LOOKUP_CACHE) > _CACHE_MAX:
+            _LOOKUP_CACHE.popitem(last=False)
+    return result
 
 
 def main() -> None:

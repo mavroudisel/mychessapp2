@@ -171,8 +171,8 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .nav-drawer-popover::backdrop {
@@ -1268,7 +1268,7 @@ body {
   display: block;
   z-index: 3;
   pointer-events: none;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
+  will-change: transform;
 }
 
 .coord-rank, .coord-file {
@@ -2071,8 +2071,8 @@ textarea {
 .panel-card,
 .status-banner,
 .player-strip {
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .board-frame {
@@ -2290,6 +2290,70 @@ textarea {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+}
+
+/* Clean, airy collapsible sections */
+.clean-fold {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.clean-fold-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.58rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  user-select: none;
+  transition: background-color 140ms ease;
+}
+
+.clean-fold-summary::-webkit-details-marker {
+  display: none;
+}
+
+.clean-fold-summary::after {
+  content: '▾';
+  margin-inline-start: auto;
+  color: var(--muted);
+  transition: transform 180ms ease;
+}
+
+.clean-fold[open] .clean-fold-summary::after {
+  transform: rotate(180deg);
+}
+
+.clean-fold-summary:hover {
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+}
+
+.clean-fold .coach-chat-box {
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+  padding-block-start: 0.6rem;
+}
+
+/* Calmer, cleaner spacing on the right panel */
+.panel-card {
+  gap: 0.72rem;
+}
+
+.ai-upgrade-banner {
+  padding: 0.52rem 0.72rem;
+  font-size: 0.78rem;
+}
+
+.ai-upgrade-copy p {
+  line-height: 1.35;
 }
 
 .gemini-account-note {

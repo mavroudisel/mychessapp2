@@ -1099,12 +1099,25 @@
     critiqueFeedWrap.classList.remove('hidden');
     if (critiqueFeedCount) critiqueFeedCount.textContent = String(entries.length);
 
+    // Fast path: if only active ply changed (or same entry list), just toggle .is-active
+    const sig = entries.map((e) => `${e.ply}:${e.comment_source || ''}:${e.comment ? e.comment.length : 0}`).join('|');
+    if (critiqueFeedEl.dataset.sig === sig && critiqueFeedEl.children.length === entries.length) {
+      for (const el of critiqueFeedEl.children) {
+        el.classList.toggle('is-active', Number(el.dataset.ply) === state.currentPly);
+      }
+      if (autoScroll) critiqueFeedEl.scrollTop = critiqueFeedEl.scrollHeight;
+      return;
+    }
+    critiqueFeedEl.dataset.sig = sig;
+
     while (critiqueFeedEl.firstChild) critiqueFeedEl.removeChild(critiqueFeedEl.firstChild);
+    const frag = document.createDocumentFragment();
     for (const st of entries) {
       const f = st.facts || {};
       const isBotMove = state.mode === 'sandbox' && f.color && f.color !== state.playerColor;
       const btn = document.createElement('button');
       btn.type = 'button';
+      btn.dataset.ply = String(st.ply);
       btn.className = `critique-item ${isBotMove ? 'is-bot' : 'is-user'}${st.ply === state.currentPly ? ' is-active' : ''}`;
       btn.setAttribute('role', 'listitem');
 
@@ -1134,8 +1147,9 @@
 
       btn.append(head, bodyP);
       btn.addEventListener('click', () => goToPly(st.ply));
-      critiqueFeedEl.appendChild(btn);
+      frag.appendChild(btn);
     }
+    critiqueFeedEl.appendChild(frag);
     if (autoScroll) {
       critiqueFeedEl.scrollTop = critiqueFeedEl.scrollHeight;
     }
@@ -1519,7 +1533,27 @@
     const capturedByPlayer = prevBoardMap[state.lastMove.to] || null;
     state.inCheck = Boolean(data.in_check);
 
-    // Live 3-Tier Coach Analysis
+    // Optimistic instant board update (piece moves immediately without waiting for Stockfish!)
+    const newStep = {
+      ply: state.steps.length,
+      fen: data.fen,
+      san: data.san,
+      uci: data.uci,
+      eval_white_cp: state.evalWhiteCp,
+      mate_white: state.mateWhite,
+      best_move_uci: null,
+      facts: null,
+      comment: currentLang === 'en' ? 'Analyzing move…' : 'Ανάλυση κίνησης…',
+      comment_source: 'intro',
+    };
+    state.steps.push(newStep);
+    state.lastUserStep = newStep;
+    state.currentPly = newStep.ply;
+    renderBoard({ ...state.lastMove, captured: capturedByPlayer });
+    renderMovesList();
+    playSound(data.in_check ? 'check' : (capturedByPlayer ? 'capture' : 'move'));
+
+    // Run live Stockfish + Coach analysis in background right after snappy board render
     const analysisResp = await fetch('/api/analyze-position', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1537,28 +1571,24 @@
     state.mateWhite = analysis.mate_white ?? null;
     state.bestMoveUci = analysis.best_move_uci || null;
 
-    const newStep = {
-      ply: state.steps.length,
-      fen: data.fen,
-      san: data.san,
-      uci: data.uci,
-      eval_white_cp: state.evalWhiteCp,
-      mate_white: state.mateWhite,
-      best_move_uci: state.bestMoveUci,
-      facts: analysis.facts,
-      comment: analysis.comment,
-      comment_source: analysis.comment_source,
-    };
-    state.steps.push(newStep);
-    state.lastUserStep = newStep;
-    state.currentPly = newStep.ply;
+    newStep.eval_white_cp = state.evalWhiteCp;
+    newStep.mate_white = state.mateWhite;
+    newStep.best_move_uci = state.bestMoveUci;
+    newStep.facts = analysis.facts;
+    newStep.comment = analysis.comment;
+    newStep.comment_source = analysis.comment_source;
+
     updateEvalBar();
-    renderBoard({ ...state.lastMove, captured: capturedByPlayer });
-    renderMovesList();
     renderEvalChart();
     renderCoachPanel(newStep);
     renderCritiqueFeed(true);
-    playStepSound(newStep);
+    // Play only special feedback chime (move/capture/check sound already played optimistically!)
+    if (!state.fairPlayLocked && newStep.facts) {
+      const cls = newStep.facts.classification;
+      if (newStep.facts.is_checkmate) playSound('mate');
+      else if (cls === 'blunder') playSound('blunder');
+      else if (cls === 'brilliant' || cls === 'best') playSound('good');
+    }
 
     if (data.game_over) {
       showToast(`Τέλος παρτίδας: ${data.result}`);
@@ -1596,22 +1626,7 @@
           const capturedByBot = prevBotBoard[state.lastMove.to] || null;
           state.inCheck = Boolean(applied.in_check);
 
-          const postAnalysisResp = await fetch('/api/analyze-position', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              fen_before: applied.fen_before,
-              last_move_uci: applied.uci,
-              fen: applied.fen,
-              is_live: false,
-              use_llm: false,
-            }),
-          });
-          const postAn = await postAnalysisResp.json();
-          state.evalWhiteCp = postAn.eval_white_cp || 0;
-          state.mateWhite = postAn.mate_white ?? null;
-          state.bestMoveUci = postAn.best_move_uci || null;
-
+          // Optimistic instant bot move render!
           const sourceLabel = botData.source === 'user_profile'
             ? `από τις παρτίδες του @${botData.clone_target}`
             : botData.source === 'human_opening_book'
@@ -1629,21 +1644,47 @@
             uci: applied.uci,
             eval_white_cp: state.evalWhiteCp,
             mate_white: state.mateWhite,
-            best_move_uci: state.bestMoveUci,
-            facts: postAn.facts,
+            best_move_uci: null,
+            facts: null,
             comment: `Το @${BOT_USERNAME} έπαιξε ${applied.san} [${sourceLabel}]${guardNote}.`,
             comment_source: 'rule_based',
           };
           state.steps.push(botStep);
           state.currentPly = botStep.ply;
-          await refreshSandboxLegal();
-          updateEvalBar();
           renderBoard({ ...state.lastMove, captured: capturedByBot });
           renderMovesList();
+          renderCoachPanel(botStep);
+          renderCritiqueFeed(true);
+          playSound(applied.in_check ? 'check' : (capturedByBot ? 'capture' : 'move'));
+
+          // Run legal-moves refresh and Stockfish eval IN PARALLEL
+          const [, postAnalysisResp] = await Promise.all([
+            refreshSandboxLegal(),
+            fetch('/api/analyze-position', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fen_before: applied.fen_before,
+                last_move_uci: applied.uci,
+                fen: applied.fen,
+                is_live: false,
+                use_llm: false,
+              }),
+            }),
+          ]);
+          const postAn = await postAnalysisResp.json();
+          state.evalWhiteCp = postAn.eval_white_cp || 0;
+          state.mateWhite = postAn.mate_white ?? null;
+          state.bestMoveUci = postAn.best_move_uci || null;
+          botStep.eval_white_cp = state.evalWhiteCp;
+          botStep.mate_white = state.mateWhite;
+          botStep.best_move_uci = state.bestMoveUci;
+          botStep.facts = postAn.facts;
+
+          updateEvalBar();
           renderEvalChart();
           renderCoachPanel(botStep);
           renderCritiqueFeed(true);
-          playStepSound(botStep);
           if (applied.game_over) showToast(`Τέλος παρτίδας: ${applied.result}`);
         }
       }
