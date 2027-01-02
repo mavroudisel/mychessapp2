@@ -715,6 +715,8 @@
       tab_puzzles: 'Γρίφοι',
       tab_profile: 'Προφίλ',
       menu_puzzles: 'Γρίφοι από Παρτίδες',
+      menu_medals: 'Μετάλλια (Treasure Chest)',
+      medals_title: '🏆 Treasure Chest · Μετάλλια',
       pz_solved: 'Λυμένοι',
       pz_streak: 'Σερί 🔥',
       pz_acc: 'Ακρίβεια',
@@ -797,6 +799,8 @@
       tab_puzzles: 'Puzzles',
       tab_profile: 'Profile',
       menu_puzzles: 'Puzzles from My Games',
+      menu_medals: 'Medals (Treasure Chest)',
+      medals_title: '🏆 Treasure Chest · Medals',
       pz_solved: 'Solved',
       pz_streak: 'Streak 🔥',
       pz_acc: 'Accuracy',
@@ -2002,7 +2006,8 @@
     renderCoachPanel(newStep);
     renderCritiqueFeed(true);
     // Play only special feedback chime (move/capture/check sound already played optimistically!)
-    if (!state.fairPlayLocked && newStep.facts) {
+    if (newStep.facts && !state.fairPlayLocked) {
+      evaluateMedalsForStep(newStep, state.steps);
       const cls = newStep.facts.classification;
       if (newStep.facts.is_checkmate) playSound('mate');
       else if (cls === 'blunder') playSound('blunder');
@@ -2169,6 +2174,7 @@
     state.mateWhite = null;
     state.bestMoveUci = null;
     state.lastUserStep = null;
+    resetGameMedalTracker();
     const introComment = data.profile_active
       ? `Casual παρτίδα vs @${BOT_USERNAME} εκπαιδευμένο στις παρτίδες του @${data.clone_style} (${data.profile_summary?.games_analyzed || 0} παρτίδες, ${data.profile_summary?.positions_indexed || 0} θέσεις) + Stockfish Blunder Guard.`
       : `⚠️ Δεν έχει εκπαιδευτεί ακόμα προφίλ! Το @${BOT_USERNAME} παίζει με default engine. Πάτησε «🧬 Εκπαίδευση Bot» (πάνω δεξιά ή από το Recap Feed) για να μάθει τις δικές σου κινήσεις!`;
@@ -2524,6 +2530,11 @@
     }
 
     goToPly(Math.min(1, state.steps.length - 1), false);
+    // Scan reviewed game once for newly earned Common / Uncommon / Rare / Unique medals!
+    resetGameMedalTracker();
+    for (const st of state.steps) {
+      if (st && st.facts) evaluateMedalsForStep(st, state.steps);
+    }
     showToast(`Ολοκληρώθηκε το AI Review (${data.engine})!`);
   }
 
@@ -3421,6 +3432,8 @@
         puzzleState.firstTryCorrect += 1;
         puzzleState.streak += 1;
         puzzleState.bestStreak = Math.max(puzzleState.bestStreak, puzzleState.streak);
+        if (puzzleState.streak === 3) awardMedal('hot_streak', false);
+        if (puzzleState.streak === 7) awardMedal('unstoppable', false);
       }
       playSound('good');
       const lossTxt = pz.missed_mate
@@ -3547,6 +3560,322 @@
     );
     updatePuzzleStatsUI();
   });
+
+  // --- Take Take Take Medals / Treasure Chest (Common / Uncommon / Rare / Unique) ---
+  const MEDALS_STORAGE_KEY = 'chess_medals_v1';
+  const MEDAL_RARITIES = {
+    common: { label: 'COMMON', fill: '#b7b0dc', inner: '#a59ccf', ink: '#181426' },
+    uncommon: { label: 'UNCOMMON', fill: '#6c28fe', inner: '#5a1be3', ink: '#ffffff' },
+    rare: { label: 'RARE', fill: '#f7d94a', inner: '#ebca2e', ink: '#181426' },
+    unique: { label: 'UNIQUE', fill: '#222228', inner: '#17171c', ink: '#f7d94a' },
+  };
+
+  const MEDALS_CATALOG = [
+    // COMMON (lavender-periwinkle ribbon, dark icon)
+    { id: 'fork', rarity: 'common', icon: '⑂', name_el: 'Πιρούνι (Fork)', name_en: 'Fork', desc_el: 'Διπλή απειλή σε δύο στόχους ταυτόχρονα!', desc_en: 'Double attack against two targets at once!' },
+    { id: 'punisher', rarity: 'common', icon: '☠', name_el: 'Τιμωρός (Punisher)', name_en: 'Punisher', desc_el: 'Άρπαξες απροστάτευτο κομμάτι του αντιπάλου.', desc_en: 'Captured an undefended opponent piece.' },
+    { id: 'queen_mate', rarity: 'common', icon: '♛', name_el: 'Queen Mate', name_en: 'Queen Mate', desc_el: 'Ματ με τη βασίλισσα!', desc_en: 'Delivered checkmate with your Queen!' },
+    { id: 'rollercoaster', rarity: 'common', icon: '🎢', name_el: 'Ανατροπή (Rollercoaster)', name_en: 'Rollercoaster Win', desc_el: 'Γύρισες παρτίδα από μειονέκτημα ≤ -2.5!', desc_en: 'Bounced back from a ≤ -2.5 disadvantage!' },
+    { id: 'marathon', rarity: 'common', icon: '👟', name_el: 'Μαραθώνιος', name_en: 'Marathon', desc_el: 'Ανθεκτική παρτίδα 45+ κινήσεων.', desc_en: 'Played a fighting 45+ move game.' },
+
+    // UNCOMMON (electric violet ribbon, white icon)
+    { id: 'back_rank_mate', rarity: 'uncommon', icon: '♜', name_el: 'Back Rank Mate', name_en: 'Back Rank Mate', desc_el: 'Ματ στην 1η ή 8η γραμμή!', desc_en: 'Delivered a back-rank checkmate!' },
+    { id: 'rook_mate', rarity: 'uncommon', icon: '♖', name_el: 'Rook Mate', name_en: 'Rook Mate', desc_el: 'Ματ με τον πύργο!', desc_en: 'Checkmated with a Rook!' },
+    { id: 'hot_streak', rarity: 'uncommon', icon: '🔥', name_el: 'Hot Streak (×3)', name_en: 'Hot Streak (×3)', desc_el: '3 συνεχόμενες κορυφαίες κινήσεις ή γρίφοι!', desc_en: '3 top moves or puzzles in a row!' },
+    { id: 'two_forks', rarity: 'uncommon', icon: 'Ψ', name_el: 'Two Forks', name_en: 'Two Forks', desc_el: 'Δύο ή περισσότερα πιρούνια στην ίδια παρτίδα!', desc_en: 'Landed 2+ forks in a single game!' },
+    { id: 'sweet_escape', rarity: 'uncommon', icon: '⤴', name_el: 'Sweet Escape', name_en: 'Sweet Escape', desc_el: 'Ξέφυγες από αναγκαστικό ματ!', desc_en: 'Escaped a forced mate threat!' },
+
+    // RARE (bright gold ribbon, dark icon)
+    { id: 'brilliant_move', rarity: 'rare', icon: '!!', name_el: 'Brilliant Move', name_en: 'Brilliant Move', desc_el: 'Έπαιξες λαμπρή κίνηση (!!)!', desc_en: 'Played a brilliant move (!!)!' },
+    { id: 'two_bishops_mate', rarity: 'rare', icon: '♝', name_el: 'Two Bishops Mate', name_en: 'Two Bishops Mate', desc_el: 'Ματ με ζεύγος αξιωματικών!', desc_en: 'Checkmated with the bishop pair!' },
+    { id: 'family_fork', rarity: 'rare', icon: '♔', name_el: 'Family Fork', name_en: 'Family Fork', desc_el: 'Διπλή απειλή σε Βασιλιά & Βασίλισσα!', desc_en: 'Forked both the King and Queen!' },
+    { id: 'unstoppable', rarity: 'rare', icon: '7', name_el: 'Unstoppable', name_en: 'Unstoppable', desc_el: 'Σερί 7+ κορυφαίων κινήσεων ή γρίφων!', desc_en: '7+ top moves or puzzles in a row!' },
+
+    // UNIQUE (obsidian black ribbon, gold icon)
+    { id: 'castle_mate', rarity: 'unique', icon: 'O', name_el: 'Castle Checkmate', name_en: 'Castle Checkmate', desc_el: 'Ματ κάνοντας ροκέ!!', desc_en: 'Delivered checkmate by castling!' },
+    { id: 'bishop_knight_mate', rarity: 'unique', icon: '♞', name_el: 'Bishop & Knight Mate', name_en: 'Bishop & Knight Mate', desc_el: 'Το θρυλικό ματ αξιωματικού & ίππου!', desc_en: 'The legendary bishop and knight mate!' },
+    { id: 'back_to_back_brilliant', rarity: 'unique', icon: '!!', name_el: 'Back to Back Brilliant', name_en: 'Back to Back Brilliant', desc_el: 'Δύο συνεχόμενες λαμπρές κινήσεις (!!)!', desc_en: 'Two consecutive brilliant moves!' },
+    { id: 'five_brilliant', rarity: 'unique', icon: '★', name_el: '5 Brilliant', name_en: '5 Brilliant', desc_el: 'Συγκέντρωσες 5 λαμπρές κινήσεις στο Treasure Chest!', desc_en: 'Reached 5 total brilliant moves!' },
+  ];
+
+  const medalStats = loadMedalCounts();
+  const gameMedalTracker = {
+    awardedThisGame: new Set(),
+    forksInGame: 0,
+    goodStreak: 0,
+    prevBrilliant: false,
+    minEvalCp: 0,
+  };
+
+  function loadMedalCounts() {
+    try {
+      const raw = localStorage.getItem(MEDALS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveMedalCounts() {
+    try {
+      localStorage.setItem(MEDALS_STORAGE_KEY, JSON.stringify(medalStats));
+    } catch {}
+    updateTopbarMedalCount();
+  }
+
+  function updateTopbarMedalCount() {
+    const el = document.getElementById('topbar-medals-count');
+    if (!el) return;
+    const unlocked = MEDALS_CATALOG.filter((m) => (medalStats[m.id] || 0) > 0).length;
+    el.textContent = String(unlocked);
+  }
+
+  function resetGameMedalTracker() {
+    gameMedalTracker.awardedThisGame.clear();
+    gameMedalTracker.forksInGame = 0;
+    gameMedalTracker.goodStreak = 0;
+    gameMedalTracker.prevBrilliant = false;
+    gameMedalTracker.minEvalCp = 0;
+  }
+
+  function createMedalSvg(medal, locked = false, size = 60) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 74');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(Math.round((size * 74) / 64)));
+    svg.setAttribute('aria-hidden', 'true');
+
+    const rCfg = locked
+      ? { fill: '#dcdfe6', inner: '#cfd3dc', ink: '#8b8f9c' }
+      : (MEDAL_RARITIES[medal.rarity] || MEDAL_RARITIES.common);
+
+    // Notched ribbon tail (matches Take Take Take Treasure Chest shape)
+    const tail = document.createElementNS(ns, 'path');
+    tail.setAttribute('d', 'M20 44 L20 71 L32 63 L44 71 L44 44 Z');
+    tail.setAttribute('fill', rCfg.inner);
+    svg.appendChild(tail);
+
+    // Main circular coin
+    const outer = document.createElementNS(ns, 'circle');
+    outer.setAttribute('cx', '32');
+    outer.setAttribute('cy', '29');
+    outer.setAttribute('r', '25');
+    outer.setAttribute('fill', rCfg.fill);
+    svg.appendChild(outer);
+
+    const inner = document.createElementNS(ns, 'circle');
+    inner.setAttribute('cx', '32');
+    inner.setAttribute('cy', '29');
+    inner.setAttribute('r', '20');
+    inner.setAttribute('fill', 'none');
+    inner.setAttribute('stroke', locked ? '#c3c8d4' : 'rgba(255,255,255,0.22)');
+    inner.setAttribute('stroke-width', '2');
+    svg.appendChild(inner);
+
+    const txt = document.createElementNS(ns, 'text');
+    txt.setAttribute('x', '32');
+    txt.setAttribute('y', medal.icon.length > 1 ? '35' : '37');
+    txt.setAttribute('text-anchor', 'middle');
+    txt.setAttribute('fill', rCfg.ink);
+    txt.setAttribute('font-size', medal.icon.length > 1 ? '19' : '22');
+    txt.setAttribute('font-weight', '900');
+    txt.setAttribute('font-style', medal.icon === '!!' ? 'italic' : 'normal');
+    txt.textContent = locked ? '🔒' : medal.icon;
+    svg.appendChild(txt);
+
+    return svg;
+  }
+
+  function renderMedalsChest() {
+    const bodyEl = document.getElementById('medals-chest-body');
+    const summaryEl = document.getElementById('medals-summary-line');
+    const detailEl = document.getElementById('medals-detail-line');
+    if (!bodyEl) return;
+    while (bodyEl.firstChild) bodyEl.removeChild(bodyEl.firstChild);
+
+    const unlocked = MEDALS_CATALOG.filter((m) => (medalStats[m.id] || 0) > 0).length;
+    if (summaryEl) {
+      summaryEl.textContent = currentLang === 'en'
+        ? `Unlocked ${unlocked}/${MEDALS_CATALOG.length} medals across Common, Uncommon, Rare & Unique tiers.`
+        : `Ξεκλείδωσες ${unlocked}/${MEDALS_CATALOG.length} μετάλλια (Common, Uncommon, Rare & Unique).`;
+    }
+
+    for (const rarityKey of ['common', 'uncommon', 'rare', 'unique']) {
+      const items = MEDALS_CATALOG.filter((m) => m.rarity === rarityKey);
+      const sec = document.createElement('section');
+      const h = document.createElement('h2');
+      h.className = 'medal-tier-heading';
+      h.textContent = MEDAL_RARITIES[rarityKey].label;
+      sec.appendChild(h);
+
+      const grid = document.createElement('div');
+      grid.className = 'medal-tier-grid';
+      for (const m of items) {
+        const cnt = medalStats[m.id] || 0;
+        const locked = cnt <= 0;
+        const slot = document.createElement('button');
+        slot.type = 'button';
+        slot.className = `medal-slot${locked ? ' is-locked' : ''}`;
+        const wrap = document.createElement('div');
+        wrap.className = 'medal-ribbon-wrap';
+        wrap.appendChild(createMedalSvg(m, locked, 60));
+        if (cnt > 0) {
+          const pill = document.createElement('span');
+          pill.className = 'medal-count-pill';
+          pill.textContent = cnt > 9 ? '9+' : String(cnt);
+          wrap.appendChild(pill);
+        }
+        const nm = document.createElement('span');
+        nm.className = 'medal-slot-name';
+        nm.textContent = currentLang === 'en' ? m.name_en : m.name_el;
+        slot.append(wrap, nm);
+        slot.addEventListener('click', () => {
+          if (detailEl) {
+            const desc = currentLang === 'en' ? m.desc_en : m.desc_el;
+            detailEl.textContent = `${MEDAL_RARITIES[m.rarity].label} · ${nm.textContent}: ${desc}${cnt > 0 ? ` (×${cnt})` : ''}`;
+          }
+        });
+        grid.appendChild(slot);
+      }
+      sec.appendChild(grid);
+      bodyEl.appendChild(sec);
+    }
+  }
+
+  function awardMedal(medalId, dedupePerGame = true) {
+    if (dedupePerGame && gameMedalTracker.awardedThisGame.has(medalId)) return;
+    const medal = MEDALS_CATALOG.find((m) => m.id === medalId);
+    if (!medal) return;
+    if (dedupePerGame) gameMedalTracker.awardedThisGame.add(medalId);
+
+    medalStats[medalId] = (medalStats[medalId] || 0) + 1;
+    saveMedalCounts();
+
+    // Check meta-medal: 5 Brilliant
+    if (medalId === 'brilliant_move' && (medalStats.brilliant_move || 0) >= 5 && !(medalStats.five_brilliant > 0)) {
+      awardMedal('five_brilliant', false);
+    }
+
+    // Show non-blocking Take Take Take medal award card
+    const stack = document.getElementById('medal-award-stack');
+    if (!stack) return;
+    const toast = document.createElement('div');
+    toast.className = `medal-award-toast rarity-${medal.rarity}`;
+    toast.appendChild(createMedalSvg(medal, false, 46));
+    const copy = document.createElement('div');
+    copy.className = 'medal-award-copy';
+    const tier = document.createElement('span');
+    tier.className = 'medal-award-tier';
+    tier.textContent = `${MEDAL_RARITIES[medal.rarity].label} MEDAL`;
+    const title = document.createElement('strong');
+    title.className = 'medal-award-title';
+    title.textContent = currentLang === 'en' ? medal.name_en : medal.name_el;
+    const reason = document.createElement('span');
+    reason.className = 'medal-award-reason';
+    reason.textContent = currentLang === 'en' ? medal.desc_en : medal.desc_el;
+    copy.append(tier, title, reason);
+    toast.appendChild(copy);
+    toast.addEventListener('click', () => {
+      toast.remove();
+      renderMedalsChest();
+      document.getElementById('dialog-medals')?.showModal?.();
+    });
+    stack.appendChild(toast);
+    playSound('good');
+    setTimeout(() => toast.remove(), 4200);
+  }
+
+  function evaluateMedalsForStep(step, allSteps = []) {
+    if (!step || !step.facts || state.fairPlayLocked) return;
+    const f = step.facts;
+    const cls = f.classification;
+
+    // Track worst eval for Rollercoaster Win
+    const evWhite = Number(step.eval_white_cp || 0);
+    const moverEv = f.color === 'white' ? evWhite : -evWhite;
+    gameMedalTracker.minEvalCp = Math.min(gameMedalTracker.minEvalCp, moverEv);
+
+    // Brilliant & Back-to-Back Brilliant
+    if (cls === 'brilliant') {
+      awardMedal('brilliant_move');
+      if (gameMedalTracker.prevBrilliant) awardMedal('back_to_back_brilliant');
+      gameMedalTracker.prevBrilliant = true;
+    } else {
+      gameMedalTracker.prevBrilliant = false;
+    }
+
+    // Quality streaks (Hot Streak x3 / Unstoppable x7)
+    if (cls === 'best' || cls === 'excellent' || cls === 'brilliant') {
+      gameMedalTracker.goodStreak += 1;
+      if (gameMedalTracker.goodStreak === 3) awardMedal('hot_streak');
+      if (gameMedalTracker.goodStreak === 7) awardMedal('unstoppable');
+    } else {
+      gameMedalTracker.goodStreak = 0;
+    }
+
+    // Forks (double attacks)
+    const targets = f.double_attack_targets || [];
+    if (targets.length >= 2) {
+      gameMedalTracker.forksInGame += 1;
+      awardMedal('fork');
+      if (gameMedalTracker.forksInGame >= 2) awardMedal('two_forks');
+      const tLow = targets.join(' ').toLowerCase();
+      if ((tLow.includes('βασιλιάς') || tLow.includes('king') || tLow.includes('k')) &&
+          (tLow.includes('βασίλισσα') || tLow.includes('queen') || tLow.includes('q'))) {
+        awardMedal('family_fork');
+      }
+    }
+
+    // Sweet escape from forced mate
+    if (f.mate_before != null && f.mate_before < 0 && f.mate_after == null) {
+      awardMedal('sweet_escape');
+    }
+
+    // Punisher: capturing hanging/free piece
+    if (f.captured_piece && (f.eval_diff_cp || 0) >= 120) {
+      awardMedal('punisher');
+    }
+
+    // Marathon 45+ moves (90+ plies)
+    if ((f.move_number || 0) >= 45) {
+      awardMedal('marathon');
+    }
+
+    // Checkmates (Common / Uncommon / Rare / Unique!)
+    if (f.is_checkmate) {
+      if (f.is_castle) awardMedal('castle_mate');
+      const moverIsWhite = f.color === 'white';
+      const { board } = parseFen(step.fen || state.fen);
+      const myPieces = Object.values(board).filter((p) =>
+        moverIsWhite ? p === p.toUpperCase() : p === p.toLowerCase()
+      ).map((p) => p.toUpperCase());
+      const nonKP = myPieces.filter((p) => p !== 'K' && p !== 'P');
+      const bCnt = nonKP.filter((p) => p === 'B').length;
+      const nCnt = nonKP.filter((p) => p === 'N').length;
+      const rCnt = nonKP.filter((p) => p === 'R').length;
+      const qCnt = nonKP.filter((p) => p === 'Q').length;
+
+      if (bCnt >= 1 && nCnt >= 1 && rCnt === 0 && qCnt === 0 && bCnt === 1) {
+        awardMedal('bishop_knight_mate');
+      } else if (bCnt >= 2 && rCnt === 0 && qCnt === 0 && nCnt === 0) {
+        awardMedal('two_bishops_mate');
+      }
+      const san = String(f.san || '');
+      if (san.startsWith('Q')) awardMedal('queen_mate');
+      if (san.startsWith('R')) {
+        awardMedal('rook_mate');
+        const kingSq = Object.keys(board).find((k) => board[k] === (moverIsWhite ? 'k' : 'K'));
+        if (kingSq && (kingSq[1] === '1' || kingSq[1] === '8')) awardMedal('back_rank_mate');
+      }
+      if (gameMedalTracker.minEvalCp <= -250) awardMedal('rollercoaster');
+    }
+  }
+
+  document.getElementById('btn-topbar-medals')?.addEventListener('click', renderMedalsChest);
+  document.getElementById('btn-open-medals')?.addEventListener('click', renderMedalsChest);
+  updateTopbarMedalCount();
 
   // Initial boot
   renderBoard();

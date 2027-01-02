@@ -41,6 +41,18 @@
       {% endif %}
       <button
         type="button"
+        class="btn btn-icon btn-medals-chip"
+        id="btn-topbar-medals"
+        command="show-modal"
+        commandfor="dialog-medals"
+        aria-label="Treasure Chest — Μετάλλια"
+        title="Μετάλλια (Treasure Chest)"
+      >
+        <span aria-hidden="true">🏅</span>
+        <span id="topbar-medals-count" class="medals-chip-cnt">0</span>
+      </button>
+      <button
+        type="button"
         class="btn btn-icon btn-hamburger"
         id="btn-menu-toggle"
         popovertarget="nav-menu-popover"
@@ -72,6 +84,10 @@
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-menu-puzzles">
           <span aria-hidden="true">🧩</span>
           <span data-i18n="menu_puzzles">Γρίφοι από Παρτίδες</span>
+        </button>
+        <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-medals" command="show-modal" commandfor="dialog-medals">
+          <span aria-hidden="true">🏅</span>
+          <span data-i18n="menu_medals">Μετάλλια (Treasure Chest)</span>
         </button>
         <button type="button" class="btn btn-ghost nav-drawer-item" id="btn-open-pgn" command="show-modal" commandfor="dialog-pgn">
           <span aria-hidden="true">📋</span>
@@ -715,6 +731,24 @@
       <span data-i18n="tab_profile">Προφίλ</span>
     </button>
   </nav>
+
+  <!-- Treasure Chest Medals Dialog (authentic Take Take Take rarity layout) -->
+  <dialog id="dialog-medals" closedby="any" aria-labelledby="medals-title">
+    <div class="dialog-inner dialog-medals">
+      <div class="dialog-header">
+        <h1 id="medals-title" data-i18n="medals_title">🏆 Treasure Chest · Μετάλλια</h1>
+        <form method="dialog">
+          <button type="submit" class="btn btn-icon" aria-label="Κλείσιμο">✕</button>
+        </form>
+      </div>
+      <p class="dialog-lead" id="medals-summary-line">Κέρδισε μετάλλια Common, Uncommon, Rare &amp; Unique παίζοντας και αναλύοντας παρτίδες!</p>
+      <div id="medals-chest-body" class="medals-chest-body"></div>
+      <p class="dialog-feedback" id="medals-detail-line" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <!-- Live Medal Award Banner (non-blocking pop-up matching rarity colors) -->
+  <div id="medal-award-stack" class="medal-award-stack" aria-live="polite" aria-atomic="true"></div>
 
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 
